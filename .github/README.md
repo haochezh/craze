@@ -106,6 +106,10 @@ You trade against the house, an account funded by whoever runs CRAZE. Collateral
 
 [`craze-sdk`](../sdk) is the client library behind the app. It builds every instruction CRAZE needs and reads the engine's accounts.
 
+```bash
+npm install https://github.com/haochezh/craze/releases/download/v0.1.0/craze-sdk-0.1.0.tgz
+```
+
 ```js
 import { portfolioOf, parsePortfolio, depositSol, PERCOLATOR_MAINNET } from 'craze-sdk';
 
@@ -173,8 +177,6 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 - **The house can run low.** Winnings come from the house account and a small buffer. In a violent move, winners could be paid less than they are owed.
 - **Volume can be faked.** The caps make it cost more. They don't make it impossible.
 - **Leveraged trading may be restricted where you live.** Get legal advice before running this for other people.
-
-Found a security problem? Use [private reporting](https://github.com/haochezh/craze/security/advisories/new) and please don't open a public issue.
 
 ## Roadmap
 
