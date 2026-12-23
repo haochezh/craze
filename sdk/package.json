@@ -1,0 +1,18 @@
+{
+  "name": "craze-sdk",
+  "version": "0.1.0",
+  "description": "JavaScript client for SOL-margined perps on Percolator, Anatoly Yakovenko's Solana engine. Used by CRAZE.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": { ".": { "types": "./types/index.d.ts", "default": "./src/index.js" } },
+  "files": ["src", "types", "LICENSE", "NOTICE", "README.md"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test", "types": "tsc src/index.js --allowJs --declaration --emitDeclarationOnly --skipLibCheck --target es2022 --module nodenext --moduleResolution nodenext --outDir types" },
+  "repository": { "type": "git", "url": "git+https://github.com/haochezh/craze.git", "directory": "sdk" },
+  "homepage": "https://github.com/haochezh/craze/tree/main/sdk#readme",
+  "keywords": ["solana", "percolator", "perps", "perpetuals", "defi", "pump.fun"],
+  "dependencies": { "@solana/web3.js": "^1.99.0" }
+}

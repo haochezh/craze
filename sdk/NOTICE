@@ -1,0 +1,11 @@
+craze-sdk
+Copyright 2026 The CRAZE authors
+
+Licensed under the Apache License, Version 2.0.
+
+This package is a client for Percolator, written by Anatoly Yakovenko (aeyakovenko) and contributors:
+  https://github.com/aeyakovenko/percolator-lean   Apache License 2.0
+Instruction numbers, byte layouts and account orders follow:
+  https://github.com/aeyakovenko/percolator-cli    Apache License 2.0
+
+The Percolator authors are not involved in this package and have not endorsed it.

@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { open, close, pnl, liqScore, isLiq, settle } from './site/trade.js';
+const acct = () => ({ sol: 10, pos: [] }), t = { slug: 'ai', name: 'AI', side: 'long', coll: 1, lev: 5, entry: 50 };
+test('open takes collateral and fee', () => { const a = acct(); assert.equal(open(a, t), null); assert.ok(Math.abs(a.sol - 8.995) < 1e-9); });
+test('long wins when the score rises, short when it falls', () => { assert.ok(Math.abs(pnl(t, 55) - .5) < 1e-9); assert.ok(Math.abs(pnl({ ...t, side: 'short' }, 45) - .5) < 1e-9); });
+test('profit stops at five times collateral', () => assert.equal(pnl({ ...t, lev: 20 }, 100), 5));
+test('liquidation score matches the liquidation check, both sides', () => { for (const side of ['long', 'short']) { const p = { ...t, side }, l = liqScore(side, 50, 5), d = side === 'long' ? 1 : -1; assert.ok(isLiq(p, l)); assert.ok(!isLiq(p, l + d * .1)); } });
+test('refuses bad sizes', () => { for (const bad of [{ coll: 0 }, { coll: NaN }, { coll: 10 }, { lev: 50 }, { entry: 2 }]) { const a = acct(); assert.equal(typeof open(a, { ...t, ...bad }), 'string'); assert.equal(a.sol, 10); } });
+test('round trip at the same score only costs fees', () => { const a = acct(); open(a, t); const r = close(a, a.pos[0].id, 50); assert.ok(Math.abs(a.sol - 9.995) < 1e-9); assert.ok(Math.abs(r - (a.sol - 10)) < 1e-9); });
+test('a crash while away still liquidates', () => { const a = acct(); open(a, t); const at = a.pos[0].at; assert.equal(settle(a, [{ slug: 'ai', at: at + 3, score: 50, hist: [[at + 1, 30], [at + 2, 50]] }]).length, 1); assert.equal(a.pos.length, 0); });

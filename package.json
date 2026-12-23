@@ -1,0 +1,15 @@
+{
+  "name": "craze-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": ["sdk", "app"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "npm run build && CLUSTER=local npm start -w app",
+    "start": "npm start -w app",
+    "build": "npm run build -w app",
+    "test": "npm test -w sdk && npm test -w app",
+    "setup": "npm run setup -w app --"
+  },
+  "devDependencies": { "@solana/spl-token": "^0.4.15", "litesvm": "1.6.5", "typescript": "^5.9.0" }
+}

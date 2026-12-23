@@ -1,0 +1,16 @@
+CRAZE
+Copyright 2026 The CRAZE authors
+
+Licensed under the Apache License, Version 2.0.
+
+CRAZE is a fork of percolator-lean, written by Anatoly Yakovenko (aeyakovenko) and contributors:
+  https://github.com/aeyakovenko/percolator-lean   Apache License 2.0
+Instruction numbers, byte layouts and account orders in sdk/ follow:
+  https://github.com/aeyakovenko/percolator-cli    Apache License 2.0
+
+The Percolator authors are not involved in CRAZE and have not endorsed it.
+
+What CRAZE adds to the fork: .github/, app/, brand/, sdk/, NOTICE, package.json and package-lock.json,
+plus extra lines at the end of .gitignore. Every other file is unchanged from percolator-lean.
+
+sdk/test/fixtures/percolator.so is the program deployed on Solana mainnet, kept here so the tests run the real thing.

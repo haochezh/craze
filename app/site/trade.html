@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trade · CRAZE</title>
+<meta name="description" content="Go long or short on pump.fun metas with live craze scores.">
+<meta name="theme-color" content="#07070a">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@400..900&family=Geist+Mono:wght@400..600&family=Geist:wght@100..900&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar2 appbar"><a class="logo" href="/" aria-label="CRAZE home"><svg viewBox="0 0 33 22" fill="none" stroke="#ff6b2c" stroke-width="2.800" aria-hidden="true"><path d="M1 14l8-9 6 9 7-12 10 8M15 14l4 7"/></svg><span aria-hidden="true"><i>C</i><i>R</i><i>A</i><i>Z</i><i>E</i></span></a>
+<nav class="tabs3" aria-label="App"><a href="#trade">Trade</a><a href="#pump">Pump.fun metas</a><a href="#trends">Trends</a></nav>
+<div class="bal"><span class="mono" id="balT">Balance</span><span id="bal">–</span></div><div class="bal"><span class="mono">Account value</span><span id="worth">–</span></div>
+<div class="r"><div class="sw" role="group" aria-label="Money"><button type="button" id="mPaper" aria-pressed="true">Paper</button><button type="button" id="mReal" aria-pressed="false">Real</button></div><button type="button" class="pill w" id="who">Connect</button></div></header>
+<p class="strip" id="strip" hidden></p>
+<main>
+<section class="app" id="v-trade"><div class="list" id="list" role="group" aria-label="Markets"></div><div class="mid"><div class="stats" id="stats"></div><svg class="chart" id="chart" role="img" aria-label="Craze score over time"></svg><p class="hint" id="hint">Loading scores.</p><h2 class="mono">Positions</h2><div class="pos" id="pos"></div><h2 class="mono" id="coinT">Coins</h2><div class="coins" id="coins"></div></div><form id="ticket"></form></section>
+<section class="view" id="v-pump" hidden><div class="vh"><h1>Pump.fun metas</h1><p>Every meta trading on pump.fun right now, and the coins behind each score.</p></div><div class="pm" id="pm"></div></section>
+<section class="view" id="v-trends" hidden><div class="vh"><h1>Trends</h1><p id="trU">What people are searching for and reading about.</p></div><div class="tr"><div><h2 class="mono">Metas in the news, 24h</h2><div id="buzz"></div></div><div><h2 class="mono">Google searches, US today</h2><div id="srch"></div></div><div><h2 class="mono">Memecoin news</h2><div id="news"></div></div></div></section>
+</main>
+<footer class="foot appfoot"><span>Built on <a href="https://github.com/aeyakovenko/percolator-lean" target="_blank" rel="noopener">Percolator by toly</a></span><nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/docs#risks">Risks</a><a href="https://github.com/haochezh/craze" target="_blank" rel="noopener">GitHub</a></nav></footer>
+<script type="module" src="/trade-app.js"></script>
+</body></html>

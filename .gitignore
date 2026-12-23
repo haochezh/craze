@@ -6,3 +6,16 @@
 *.elf
 *.bin
 .DS_Store
+
+# CRAZE
+node_modules/
+.keys/
+.env
+.env.*
+!.env.example
+/app/data/
+/app/site/vendor/
+/archive/
+/launch/
+/.claude/
+!/sdk/test/fixtures/percolator.so
