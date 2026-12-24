@@ -1,0 +1,29 @@
+name: Publish SDK
+# Runs when a release is published. GitHub Packages needs no setup. npmjs.com is used too once an NPM_TOKEN secret exists.
+on:
+  release: { types: [published] }
+  workflow_dispatch:
+permissions: { contents: read, packages: write }
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { HAS_NPM: "${{ secrets.NPM_TOKEN != '' }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, registry-url: 'https://registry.npmjs.org' }
+      - run: npm ci
+      - run: npm test -w sdk
+      - name: npmjs.com, as craze-sdk
+        if: env.HAS_NPM == 'true'
+        working-directory: sdk
+        run: npm publish --access public
+        env: { NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, registry-url: 'https://npm.pkg.github.com' }
+      - name: GitHub Packages, as @haochezh/craze-sdk
+        working-directory: sdk
+        run: npm pkg set name=@haochezh/craze-sdk && npm publish
+        env: { NODE_AUTH_TOKEN: '${{ github.token }}' }

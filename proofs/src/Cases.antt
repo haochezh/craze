@@ -1,0 +1,96 @@
+-- Made by proofs/cases.mjs from the JavaScript that CRAZE runs. Do not edit by hand.
+from Prim.Native.Nat use ◌+◌
+from std.Path use refl, ◌≡◌
+from craze.Rules use buy, counted, larger, moved, sell, smaller
+
+case1 : buy 15 50000000 50000000 ≡ 50075001
+unfolding buy counted larger moved sell smaller
+case1 = refl
+
+case2 : sell 15 50000000 50000000 ≡ 49924999
+unfolding buy counted larger moved sell smaller
+case2 = refl
+
+case3 : buy 15 64900000 65120311 ≡ 65217992
+unfolding buy counted larger moved sell smaller
+case3 = refl
+
+case4 : sell 15 64900000 65120311 ≡ 64802649
+unfolding buy counted larger moved sell smaller
+case4 = refl
+
+case5 : buy 15 65120311 64900000 ≡ 65217992
+unfolding buy counted larger moved sell smaller
+case5 = refl
+
+case6 : sell 15 65120311 64900000 ≡ 64802649
+unfolding buy counted larger moved sell smaller
+case6 = refl
+
+case7 : buy 15 5000000 5010007 ≡ 5017523
+unfolding buy counted larger moved sell smaller
+case7 = refl
+
+case8 : sell 15 5000000 5010007 ≡ 4992499
+unfolding buy counted larger moved sell smaller
+case8 = refl
+
+case9 : buy 15 99999999 100000000 ≡ 100150001
+unfolding buy counted larger moved sell smaller
+case9 = refl
+
+case10 : sell 15 99999999 100000000 ≡ 99849999
+unfolding buy counted larger moved sell smaller
+case10 = refl
+
+case11 : buy 15 12345678 12300001 ≡ 12364197
+unfolding buy counted larger moved sell smaller
+case11 = refl
+
+case12 : sell 15 12345678 12300001 ≡ 12281550
+unfolding buy counted larger moved sell smaller
+case12 = refl
+
+case13 : buy 15 87654321 88000123 ≡ 88132124
+unfolding buy counted larger moved sell smaller
+case13 = refl
+
+case14 : sell 15 87654321 88000123 ≡ 87522839
+unfolding buy counted larger moved sell smaller
+case14 = refl
+
+case15 : moved 3 50 90 ≡ 53
+unfolding buy counted larger moved sell smaller
+case15 = refl
+
+case16 : moved 3 50 10 ≡ 47
+unfolding buy counted larger moved sell smaller
+case16 = refl
+
+case17 : moved 3 50 51 ≡ 51
+unfolding buy counted larger moved sell smaller
+case17 = refl
+
+case18 : moved 3 2 0 ≡ 0
+unfolding buy counted larger moved sell smaller
+case18 = refl
+
+case19 : moved 3 99 100 ≡ 100
+unfolding buy counted larger moved sell smaller
+case19 = refl
+
+case20 : moved 3 80 80 ≡ 80
+unfolding buy counted larger moved sell smaller
+case20 = refl
+
+case21 : counted 900 1000 + counted 100 1000 ≡ 500
+unfolding buy counted larger moved sell smaller
+case21 = refl
+
+case22 : counted 400 1000 + counted 600 1000 ≡ 800
+unfolding buy counted larger moved sell smaller
+case22 = refl
+
+case23 : counted 100 1000 + counted 900 1000 ≡ 500
+unfolding buy counted larger moved sell smaller
+case23 = refl

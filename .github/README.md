@@ -2,15 +2,16 @@
 
 <img src="../brand/banner.png" alt="CRAZE" width="100%">
 
-**Go long or short on pump.fun metas, priced by real trading volume.**<br>
-Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-source Solana perps engine by Anatoly Yakovenko (toly).
+**Right meta, wrong coin. Go long or short on whole pump.fun metas instead.**<br>
+Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-source Solana perps engine by **Solana co-founder Anatoly Yakovenko** (toly).
 
 [![Tests](https://github.com/haochezh/craze/actions/workflows/craze.yml/badge.svg)](https://github.com/haochezh/craze/actions/workflows/craze.yml)
+[![Rattle proofs](https://github.com/haochezh/craze/actions/workflows/rattle.yml/badge.svg)](https://github.com/haochezh/craze/actions/workflows/rattle.yml)
 [![Release](https://img.shields.io/github/v/release/haochezh/craze?include_prereleases&color=ff6b2c&label=release)](https://github.com/haochezh/craze/releases)
 [![Licence](https://img.shields.io/badge/licence-Apache--2.0-96c0ff)](../LICENSE)
 [![Engine](https://img.shields.io/badge/engine-Percolator-ff6b2c)](https://github.com/aeyakovenko/percolator-lean)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Credits](#credits)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Proofs](#proofs) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Contributors](#contributors)
 
 </div>
 
@@ -24,7 +25,7 @@ A *meta* is a theme that pump.fun coins crowd into, such as AI, Animals or TikTo
 | **Real engine** | On-chain trades settle in toly's own Percolator program, unmodified |
 | **Your keys** | Connect a Solana wallet, or make a guest account with a secret key only you hold |
 | **Paper mode** | 10 paper SOL and no sign-up, for trying it first |
-| **Pump.fun metas** | Every meta, with the coins behind its score |
+| **Pump.fun metas** | Every meta with the coins behind its score, plus Trending and Runners, which follow all of pump.fun |
 | **Trends** | Google searches and news, matched to metas and to pump.fun coins with the same name |
 
 <table>
@@ -57,7 +58,7 @@ The tests run against the same program bytes that are deployed on Solana mainnet
 
 ```mermaid
 flowchart LR
-  P[pump.fun volume<br>via DexScreener] --> S[Craze score<br>0 to 100]
+  P[pump.fun volume<br>via DexScreener and GeckoTerminal] --> S[Craze score<br>0 to 100]
   S --> O[Price updates]
   O --> E[(Percolator<br>on Solana)]
   T[You] -- sign first --> H[CRAZE server]
@@ -95,12 +96,25 @@ You trade against the house, an account funded by whoever runs CRAZE. Collateral
 
 **If the prices stop,** anyone can start closing a market after about ten minutes. When that finishes, traders can withdraw what they are owed without CRAZE. [This path is tested](../sdk/test/engine.test.js).
 
+## Proofs
+
+Percolator's own rules are proved in Lean by its authors. [`proofs/`](../proofs) covers the rules CRAZE adds, written in AnTT, the proof language of [Rattle](https://github.com/anthropics/rattle), and [checked from scratch on GitHub](https://github.com/haochezh/craze/actions/workflows/rattle.yml) whenever they change.
+
+| Proved for every input | In plain words |
+|---|---|
+| `buy_is_fair_to_house`, `sell_is_fair_to_house` | An opening trade is never quoted better than the on-chain price or the live score |
+| `no_free_round_trip` | At any one moment the selling price is below the buying price |
+| `counted_is_capped` | One coin never counts for more than 40% of its meta |
+| `moved_is_slow`, `moved_stays_in_range` | A score moves by at most its limit per step and never leaves 0 to 100 |
+
+The proofs are about whole-number models of the JavaScript, not the JavaScript itself. To keep the two together, [`cases.mjs`](../proofs/cases.mjs) runs the real code and the checker has to reach the same answers.
+
 ## SDK
 
 [`craze-sdk`](../sdk) is the client library behind the app. It builds every instruction CRAZE needs and reads the engine's accounts.
 
 ```bash
-npm install https://github.com/haochezh/craze/releases/download/v0.1.0/craze-sdk-0.1.0.tgz
+npm install https://github.com/haochezh/craze/releases/download/v0.2.0/craze-sdk-0.2.0.tgz
 ```
 
 ```js
@@ -141,12 +155,15 @@ No endpoint ever asks for a secret key.
 
 ```bash
 npm run build                            # bundle the browser code
+npm run rehearse                         # ask mainnet if it would accept all this, for free
 npm run setup -- --cluster devnet        # show the plan and its cost, send nothing
 npm run setup -- --cluster devnet --go   # create the markets
 CLUSTER=devnet npm start
 ```
 
 Setup refuses to continue unless the program on that network is byte-for-byte the published Percolator build. Mainnet also needs `--real-sol`.
+
+`npm run rehearse` has real mainnet simulate creating an exchange, opening a market and depositing SOL. It needs no key and sends nothing. It also prints what opening would cost: about 1 SOL for one small market.
 
 <details>
 <summary><b>What's in this repository</b></summary>
@@ -156,6 +173,7 @@ Setup refuses to continue unless the program on that network is byte-for-byte th
 | `Percolator/`, `Percolator.lean`, `svm-runner/`, `scripts/` | The engine, its proofs and tools | [percolator-lean](https://github.com/aeyakovenko/percolator-lean) |
 | `README.md`, `ARCHITECTURE.md`, `INVARIANTS.md`, `PROOFS.md` | The engine's documentation | [percolator-lean](https://github.com/aeyakovenko/percolator-lean) |
 | `sdk/` | Client library, and tests against the deployed program | CRAZE |
+| `proofs/` | Proofs of the rules CRAZE adds | CRAZE |
 | `app/` | Scores, trends, trading server and website | CRAZE |
 | `brand/` | Logo and screenshots | CRAZE |
 
@@ -176,16 +194,27 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 - [x] Live scores, paper trading and trends
 - [x] On-chain trading on a local chain with the real program
 - [x] Wallets and guest accounts
+- [x] Real SOL setup, rehearsed on mainnet
+- [x] Proofs of the house price and score rules
 - [ ] Public run on Solana's test network
 - [ ] Protected key storage for the server and for guest accounts
 - [ ] Outside security review
-- [ ] Real SOL, with small limits
+- [ ] Open to real SOL, with small limits
 
-## Credits
+## Contributors
+
+<table>
+<tr>
+<td align="center" width="180"><a href="https://github.com/haochezh"><img src="https://github.com/haochezh.png?size=160" width="80" alt=""><br><b>haochezh</b></a><br>CRAZE</td>
+<td align="center" width="180"><a href="https://github.com/aeyakovenko"><img src="https://github.com/aeyakovenko.png?size=160" width="80" alt=""><br><b>Anatoly Yakovenko</b></a><br>Percolator, the engine</td>
+<td align="center" width="180"><a href="https://github.com/claude"><img src="https://github.com/claude.png?size=160" width="80" alt=""><br><b>Claude</b></a><br>CRAZE code and proofs</td>
+</tr>
+</table>
+
 
 **[Percolator](https://github.com/aeyakovenko/percolator-lean) is the work of [Anatoly Yakovenko](https://github.com/aeyakovenko) and its contributors.** CRAZE is a public fork that keeps their full history, and none of it would exist without them. The SDK's byte layouts follow [percolator-cli](https://github.com/aeyakovenko/percolator-cli).
 
-He is not involved in CRAZE and has not endorsed it. Neither have pump.fun, DexScreener, Google or the Solana Foundation. Prices come from [DexScreener](https://dexscreener.com), and trends from Google Trends and Google News.
+He is not involved in CRAZE and has not endorsed it. Neither have pump.fun, DexScreener, Google or the Solana Foundation. Prices come from [DexScreener](https://dexscreener.com), trending coins from [GeckoTerminal](https://www.geckoterminal.com), and trends from Google Trends and Google News.
 
 ## Licence
 

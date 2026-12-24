@@ -1,4 +1,4 @@
-import { $, el, dots, S, pnl, live, choose, start, failed, onChange, refresh, liveChart, keyed, shown, stats, statsHTML, wireRange, ticket, trends, ago, out, tick, kind, change, pcText, dir, money, sol, signed, time, stale, closeTrade } from '/core.js';
+import { $, el, dots, S, pnl, live, choose, start, failed, onChange, refresh, liveChart, keyed, shown, stats, statsHTML, wireRange, ticket, trends, ago, out, pic, stack, tick, kind, change, pcText, dir, money, sol, signed, time, stale, closeTrade } from '/core.js';
 import { R, real, begin, setMode, wanted, positions, closeReal, openAccount, openConnect, label, chain, unit } from '/real.js';
 $('#stats').innerHTML = statsHTML; wireRange($('#stats')); liveChart($('#chart')); const order = ticket($('#ticket'), { real });
 S.lines = m => R.on ? positions().filter(p => p.slug === m.slug && p.entry) : S.acct.pos.filter(p => p.slug === m.slug);
@@ -22,9 +22,9 @@ onChange(() => {
 });
 
 /* ---------- trade ---------- */
-const coinRow = c => { const n = out(`https://pump.fun/coin/${encodeURIComponent(c.mint)}`, '', { className: 'coin' }); n.append(el('b'), el('span', { className: 'nm' }), el('span'), el('span'), el('span'), el('span')); return n; };
+const coinRow = c => { const n = out(`https://pump.fun/coin/${encodeURIComponent(c.mint)}`, '', { className: 'coin' }); n.append(el('b', {}, pic(c, 26), el('span')), el('span', { className: 'nm' }), el('span'), el('span'), el('span'), el('span')); return n; };
 const age = t => t ? ago(t) : '–';
-const coinFill = (n, c) => { const [a, b, v, cap, ch, born] = n.children; a.textContent = c.symbol; b.textContent = c.name ?? ''; v.textContent = money(c.v24); cap.textContent = c.cap ? money(c.cap) : '–'; ch.textContent = c.change == null ? '–' : pcText(c.change); ch.className = c.change == null ? '' : dir(c.change); born.textContent = age(c.born); };
+const coinFill = (n, c) => { const [a, b, v, cap, ch, born] = n.children; a.lastChild.textContent = c.symbol; b.textContent = c.name ?? ''; v.textContent = money(c.v24); cap.textContent = c.cap ? money(c.cap) : '–'; ch.textContent = c.change == null ? '–' : pcText(c.change); ch.className = c.change == null ? '' : dir(c.change); born.textContent = age(c.born); };
 const HEAD = () => el('div', { className: 'coin hd mono' }, ...['Coin', '', '24h volume', 'Market cap', '24h', 'Age'].map(t => el('span', { textContent: t })));
 const heads = new WeakSet(), coins = (box, list) => { if (!heads.has(box)) { box.replaceChildren(HEAD(), el('div')); heads.add(box); } keyed(box.lastChild, list, c => c.mint, coinRow, coinFill); };
 const cell = small => el('div', {}, el('b'), el('small', { textContent: small }));
@@ -49,9 +49,9 @@ const openMetas = new Set();
 onChange(m => {
   if ($('#v-pump').hidden) return;
   keyed($('#pm'), S.data.metas, q => q.slug, q => {
-    const num = el('span', { className: 'dots' }); num.dataset.live = q.slug; const head = el('button', { type: 'button', className: 'mh2', onclick: () => { openMetas.has(q.slug) ? openMetas.delete(q.slug) : openMetas.add(q.slug); refresh(); } }, num, el('span', { className: 'ti' }, el('b', { textContent: q.name }), el('small', { textContent: q.about ?? '' })), ...['24h volume', 'Last hour', 'Coins'].map(t => cell(t)), el('span', { className: 'pc' }), el('i', { className: 'ch', ariaHidden: 'true', textContent: '+' }));
+    const num = el('span', { className: 'dots' }); num.dataset.live = q.slug; const head = el('button', { type: 'button', className: 'mh2', onclick: () => { openMetas.has(q.slug) ? openMetas.delete(q.slug) : openMetas.add(q.slug); refresh(); } }, num, el('span', { className: 'ti' }, el('b', { textContent: q.name }), el('small', { textContent: q.about ?? '' })), el('span', { className: 'stk' }), ...['24h volume', 'Last hour', 'Coins'].map(t => cell(t)), el('span', { className: 'pc' }), el('i', { className: 'ch', ariaHidden: 'true', textContent: '+' }));
     return el('article', {}, head, el('div', { className: 'bs' }, el('button', { type: 'button', className: 'up', textContent: 'Long', onclick: () => go(q.slug, 'long') }), el('button', { type: 'button', className: 'down', textContent: 'Short', onclick: () => go(q.slug, 'short') })), el('div', { className: 'fold' }, el('div', { className: 'coins' })));
-  }, (n, q) => { const c = change(q), on = openMetas.has(q.slug), k = $('.mh2', n).children; dots(k[0], shown(q).toFixed(1)); k[2].firstChild.textContent = money(q.v24); k[3].firstChild.textContent = money(q.v1); k[4].firstChild.textContent = q.coins; k[5].textContent = pcText(c.pc); k[5].className = `pc ${dir(c.pc)}`; n.classList.toggle('open', on); $('.mh2', n).setAttribute('aria-expanded', on); $('.fold', n).inert = !on; n.querySelectorAll('.bs button').forEach(b => b.disabled = !q.open); coins($('.coins', n), q.top); });
+  }, (n, q) => { const c = change(q), on = openMetas.has(q.slug), k = $('.mh2', n).children; stack(k[2], q.top.slice(0, 5), 28); dots(k[0], shown(q).toFixed(1)); k[3].firstChild.textContent = money(q.v24); k[4].firstChild.textContent = money(q.v1); k[5].firstChild.textContent = q.coins; k[6].textContent = pcText(c.pc); k[6].className = `pc ${dir(c.pc)}`; n.classList.toggle('open', on); $('.mh2', n).setAttribute('aria-expanded', on); $('.fold', n).inert = !on; n.querySelectorAll('.bs button').forEach(b => b.disabled = !q.open); coins($('.coins', n), q.top); });
 });
 
 /* ---------- trends ---------- */
@@ -60,7 +60,7 @@ function drawTrends() {
   if (!T || !S.data) return; const metas = S.data.metas, by = s => metas.find(m => m.slug === s), row = (...k) => el('div', { className: 'tw' }, ...k), chip = s => { const m = by(s); return m && m.open ? el('button', { type: 'button', className: 'tag', textContent: `Trade ${tick(m)}`, onclick: () => go(s) }) : ''; };
   $('#trU').textContent = `What people are searching for and reading about. ${T.updated ? `Updated ${ago(T.updated)} ago. ` : ''}None of this changes the score.`;
   const b = Object.entries(T.metas).filter(([s]) => by(s)).sort((x, y) => y[1].stories - x[1].stories), most = Math.max(1, ...b.map(x => x[1].stories));
-  $('#buzz').replaceChildren(...b.map(([s, v]) => { const n = row(el('div', { className: 'g' }, el('b', { textContent: by(s).name }), chip(s), el('span', { className: 'r mono', textContent: `${v.stories}${v.stories >= 100 ? '+' : ''} stories` })), el('i', { className: 'bw' }), v.top[0] ? out(v.top[0].url, v.top[0].title) : ''); $('.bw', n).style.setProperty('--w', `${v.stories / most * 100}%`); return n; }));
+  $('#buzz').replaceChildren(...b.map(([s, v]) => { const n = row(el('div', { className: 'g' }, el('b', { textContent: by(s).name }), chip(s), el('span', { className: 'r mono', textContent: `${v.stories}${v.stories >= 100 ? '+' : ''} ${v.stories === 1 ? 'story' : 'stories'}` })), el('i', { className: 'bw' }), v.top[0] ? out(v.top[0].url, v.top[0].title) : ''); $('.bw', n).style.setProperty('--w', `${v.stories / most * 100}%`); return n; }));
   $('#srch').replaceChildren(...T.searches.slice(0, 15).map(t => row(el('div', { className: 'g' }, el('b', { textContent: t.name }), ...t.metas.map(chip), ...(t.coin ? [out(`https://pump.fun/coin/${encodeURIComponent(t.coin.mint)}`, `$${t.coin.symbol} · ${money(t.coin.v24)}`, { className: 'tag hot' })] : []), el('span', { className: 'r mono', textContent: t.searches >= 1000 ? `${t.searches / 1000}K+` : `${t.searches}+` })), t.headline ? out(t.url, t.headline) : '')));
   $('#news').replaceChildren(...T.news.slice(0, 15).map(n => row(out(n.url, n.title), el('small', { className: 'mono', textContent: `${n.source}${n.at ? ` · ${ago(n.at)} ago` : ''}` }))));
 }

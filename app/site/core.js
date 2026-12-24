@@ -17,9 +17,9 @@ export const money = v => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$
 export const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export const sol = (v, d = 3) => `${(+v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d })} SOL`;
 export const signed = (v, d = 1) => { const a = Math.abs(v).toFixed(d); return +a === 0 ? a : (v < 0 ? '−' : '+') + a; };
-const SHORT = { 'internet-animals': 'ANIMALS', 'elon-musk': 'ELON', 'knockoff-legends': 'KNOCKOFFS', 'meme-hall-of-fame': 'CLASSICS' };
+const SHORT = { trending: 'TRENDING', 'new-runners': 'RUNNERS', 'internet-animals': 'ANIMALS', 'elon-musk': 'ELON', 'knockoff-legends': 'KNOCKOFFS', 'meme-hall-of-fame': 'CLASSICS' };
 export const tick = m => SHORT[m.slug] || m.name.toUpperCase().replace(/\s+/g, '');
-const KIND = { cat: 'Animals', dog: 'Animals', 'internet-animals': 'Animals', character: 'Animals', ai: 'Tech', x402: 'Tech', nft: 'Tech', tiktok: 'Internet', slang: 'Internet', brainrot: 'Internet', 'knockoff-legends': 'Internet', 'meme-hall-of-fame': 'Internet', chinese: 'Internet', degen: 'Money', stonks: 'Money', trump: 'People', 'elon-musk': 'People', celebrity: 'People' };
+const KIND = { trending: 'Pump.fun', 'new-runners': 'Pump.fun', cat: 'Animals', dog: 'Animals', 'internet-animals': 'Animals', character: 'Animals', ai: 'Tech', x402: 'Tech', nft: 'Tech', tiktok: 'Internet', slang: 'Internet', brainrot: 'Internet', 'knockoff-legends': 'Internet', 'meme-hall-of-fame': 'Internet', chinese: 'Internet', degen: 'Money', stonks: 'Money', trump: 'People', 'elon-musk': 'People', celebrity: 'People' };
 export const kind = m => KIND[m.slug] || 'Other';
 const DAY = 864e5;
 // Change over 24h, or since we started recording if that is more recent. The label always says which.
@@ -57,6 +57,11 @@ export async function start(first) {
 }
 export async function trends(f) { try { const r = await fetch('/api/trends', { cache: 'no-store' }); if (r.ok) { S.trends = await r.json(); f(S.trends); } } catch {} setTimeout(trends, S.trends?.updated ? 3e5 : 8e3, f); }
 export const ago = t => { const m = Math.max(1, Math.round((Date.now() - t) / 6e4)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+/** A coin's own picture, or its first letter when there is none. */
+export const picUrl = (c, px) => { const s = [64, 128, 160, 256].find(n => n >= px) ?? 256; return `${c.img}?width=${s}&height=${s}&quality=80&format=auto`; }; // the only sizes the host serves
+export const pic = (c, size = 28) => { const letter = () => el('span', { className: 'pic', textContent: [...(c.symbol || '?')][0], ariaHidden: 'true' }), n = c.img ? el('img', { className: 'pic', alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer', width: size, height: size, src: picUrl(c, size * 2) }) : letter(); if (c.img) n.onerror = () => { const l = letter(); l.style.cssText = n.style.cssText; n.replaceWith(l); }; n.style.setProperty('--sz', `${size}px`); return n; };
+export const stack = (box, coins, size = 24) => { const k = coins.map(c => c.mint).join(); if (box.dataset.c === k) return; box.dataset.c = k; box.replaceChildren(...coins.map(c => pic(c, size))); };
+export const coinUrl = c => `https://pump.fun/coin/${encodeURIComponent(c.mint)}`;
 export const out = (href, text, p = {}) => el(href ? 'a' : 'span', { textContent: text, ...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {}), ...p });
 
 // Readings arrive every 20 seconds. Between two real readings the shown number travels steadily from one to the other.

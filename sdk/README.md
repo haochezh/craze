@@ -5,7 +5,7 @@ A small JavaScript client for SOL-margined perps on [Percolator](https://github.
 > Experimental. The engine has had no independent audit. Try it on a test network first.
 
 ```bash
-npm install craze-sdk @solana/web3.js
+npm install https://github.com/haochezh/craze/releases/download/v0.2.0/craze-sdk-0.2.0.tgz @solana/web3.js
 ```
 
 ## Deposit SOL

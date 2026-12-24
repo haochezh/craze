@@ -1,0 +1,82 @@
+-- The money rules CRAZE adds on top of Percolator, and what is proved about them.
+-- These are models of `fillPrice` in app/chain.mjs and of `cappedVolume` and `step` in app/score.mjs, over whole numbers.
+-- Cases.antt holds prices worked out by the real JavaScript, and checks that these models give the same answers.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use leb
+from std.Bool use cond
+
+unfoldable pub larger : ℕ → ℕ → ℕ
+larger a b = cond (leb a b) b a
+
+unfoldable pub smaller : ℕ → ℕ → ℕ
+smaller a b = cond (leb a b) a b
+
+pub larger_is : (a b : ℕ) → (a ≤ larger a b) × (b ≤ larger a b)
+unfolding larger
+larger_is a b = grind
+
+pub smaller_is : (a b : ℕ) → (smaller a b ≤ a) × (smaller a b ≤ b)
+unfolding smaller
+smaller_is a b = grind
+
+pub larger_least : (a b c : ℕ) → a ≤ c → b ≤ c → larger a b ≤ c
+unfolding larger
+larger_least a b c p q = grind
+
+-- What the house asks when a trader buys, and pays when a trader sells. `bps` is the spread in hundredths of a percent.
+unfoldable pub buy : ℕ → ℕ → ℕ → ℕ
+buy bps mark live = larger mark live + larger mark live * bps / 10000 + 1
+
+unfoldable pub sell : ℕ → ℕ → ℕ → ℕ
+sell bps mark live = smaller mark live - smaller mark live * bps / 10000 - 1
+
+above : (m r x : ℕ) → m ≤ r → m < r + x + 1
+above m r x h = omega
+
+below : (m r x : ℕ) → r ≤ m → r - x - 1 ≤ m
+below m r x h = omega
+
+-- A trader never buys below the on-chain price or below the live score.
+pub buy_is_fair_to_house : (bps mark live : ℕ) → (mark < buy bps mark live) × (live < buy bps mark live)
+unfolding buy
+buy_is_fair_to_house bps mark live =
+  (above mark (larger mark live) (larger mark live * bps / 10000) (larger_is mark live).0,
+   above live (larger mark live) (larger mark live * bps / 10000) (larger_is mark live).1)
+
+-- A trader never sells above the on-chain price or above the live score.
+pub sell_is_fair_to_house : (bps mark live : ℕ) → (sell bps mark live ≤ mark) × (sell bps mark live ≤ live)
+unfolding sell
+sell_is_fair_to_house bps mark live =
+  (below mark (smaller mark live) (smaller mark live * bps / 10000) (smaller_is mark live).0,
+   below live (smaller mark live) (smaller mark live * bps / 10000) (smaller_is mark live).1)
+
+-- Buying and selling at the same moment always costs something, so the two prices cannot be played against each other.
+pub no_free_round_trip : (bps mark live : ℕ) → sell bps mark live < buy bps mark live
+no_free_round_trip bps mark live =
+  let b = buy_is_fair_to_house bps mark live in
+  let s = sell_is_fair_to_house bps mark live in
+  omega (b.0, s.0)
+
+-- One coin's counted volume: never more than 40% of everything traded in its meta.
+unfoldable pub counted : ℕ → ℕ → ℕ
+counted volume total = smaller volume (total * 40 / 100)
+
+pub counted_is_capped : (volume total : ℕ) → (counted volume total ≤ volume) × (counted volume total ≤ total * 40 / 100)
+unfolding counted
+counted_is_capped volume total = smaller_is volume (total * 40 / 100)
+
+-- A score moves toward its target by at most `most` per reading, and never leaves the range its inputs were in.
+unfoldable pub moved : ℕ → ℕ → ℕ → ℕ
+moved most before target = larger (before - most) (smaller target (before + most))
+
+pub moved_is_slow : (most before target : ℕ) → (before - most ≤ moved most before target) × (moved most before target ≤ before + most)
+unfolding moved
+moved_is_slow most before target =
+  ((larger_is (before - most) (smaller target (before + most))).0,
+   larger_least (before - most) (smaller target (before + most)) (before + most) omega (smaller_is target (before + most)).1)
+
+pub moved_stays_in_range : (top most before target : ℕ) → before ≤ top → target ≤ top → moved most before target ≤ top
+unfolding moved
+moved_stays_in_range top most before target p q =
+  let s = (smaller_is target (before + most)).0 in
+  larger_least (before - most) (smaller target (before + most)) top (omega p) (omega (s, q))

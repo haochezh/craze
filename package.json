@@ -9,7 +9,9 @@
     "start": "npm start -w app",
     "build": "npm run build -w app",
     "test": "npm test -w sdk && npm test -w app",
-    "setup": "npm run setup -w app --"
+    "setup": "npm run setup -w app --",
+    "rehearse": "npm run rehearse -w app",
+    "proofs:cases": "node proofs/cases.mjs --write"
   },
   "devDependencies": { "@solana/spl-token": "^0.4.15", "litesvm": "1.6.5", "typescript": "^5.9.0" }
 }

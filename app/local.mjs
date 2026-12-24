@@ -22,7 +22,7 @@ export function rpc(L, { gift = 0n } = {}) {
   };
 }
 export async function start({ feed, live }) {
-  if (!feed.list().some((m) => feed.isOpen(m))) await feed.update();
+  try { await feed.update(); } catch (e) { if (!feed.list().some((m) => feed.isOpen(m))) throw e; } // open today's markets, not the ones from last time
   const L = lab(fileURLToPath(new URL('../sdk/test/fixtures/percolator.so', import.meta.url))); L.svm.warpToSlot(1000n);
   const keys = { house: L.wallet(5000n), oracle: Keypair.generate(), keeper: Keypair.generate() }, connection = rpc(L, { gift: 25n * SOL }), program = c.PERCOLATOR_MAINNET.toBase58();
   const deployment = await setup({ connection, keys, cluster: 'local', program, file: join(await mkdtemp(join(tmpdir(), 'craze-')), 'local.json'), send: async (ixs, signers) => { L.send(ixs, ...signers); L.skip(2n); },

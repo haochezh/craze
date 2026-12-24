@@ -19,3 +19,4 @@ node_modules/
 /launch/
 /.claude/
 !/sdk/test/fixtures/percolator.so
+.rattle/
