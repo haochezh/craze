@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="../brand/avatar.png" width="84" alt="CRAZE logo">
-
-# CRAZE
+<img src="../brand/banner.png" alt="CRAZE" width="100%">
 
 **Go long or short on pump.fun metas, priced by real trading volume.**<br>
 Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-source Solana perps engine by Anatoly Yakovenko (toly).
@@ -14,12 +12,7 @@ Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-
 
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Credits](#credits)
 
-<img src="../brand/screens/home.jpg" alt="The CRAZE home page: a dial from 0 to 100 with every meta placed on it" width="100%">
-
 </div>
-
-> [!WARNING]
-> **Experimental and unaudited.** CRAZE runs today with paper money and on test chains. It is not live with real SOL. There is no CRAZE coin.
 
 ## What it is
 
