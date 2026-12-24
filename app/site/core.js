@@ -1,6 +1,7 @@
 // Shared by the home page and the trading app: live data, paper account, chart and order ticket.
 import { T, open, close, pnl, liqScore, settle } from '/trade.js';
 export { T, pnl };
+export const API = document.querySelector('meta[name="craze-api"]')?.content ?? ''; // empty when the backend serves the site itself
 export const $ = (s, r = document) => r.querySelector(s);
 export const el = (t, p = {}, ...k) => { const n = Object.assign(document.createElement(t), p); n.append(...k); return n; };
 // Doto's full stop is a small cross, so scores use a square drawn in CSS instead.
@@ -41,7 +42,7 @@ let onFail = () => {}; export const failed = f => onFail = f;
 let say = () => {}; export const tell = t => say(t);
 const check = () => { readAcct(); const gone = settle(S.acct, S.data.metas); if (gone.length) save(); refresh(); if (gone.length) say(`Liquidated: ${gone.map(p => `${p.side} ${p.name}`).join(', ')}.`); };
 async function load(first) {
-  const r = await fetch('/api/metas', { cache: 'no-store' }); if (!r.ok) throw new Error('scores'); const d = await r.json(); if (!d.metas.some(m => m.open)) throw new Error('scores');
+  const r = await fetch(`${API}/api/metas`, { cache: 'no-store' }); if (!r.ok) throw new Error('scores'); const d = await r.json(); if (!d.metas.some(m => m.open)) throw new Error('scores');
   S.data = d; S.got = Date.now(); if (!cur()) S.slug = live().find(m => m.slug === first)?.slug || live()[0].slug; check();
 }
 // The server pushes every new reading. A full reload now and then keeps the charts exact.
@@ -52,10 +53,10 @@ function patch(d) {
 }
 export async function start(first) {
   try { await load(first); } catch { onFail(); return void setTimeout(start, 4e3, first); }
-  const es = new EventSource('/api/stream'); es.onmessage = e => { try { patch(JSON.parse(e.data)); } catch (x) { console.error(x); } }; es.onerror = () => { if (stale()) say('Lost the score feed. Trying again.'); };
+  const es = new EventSource(`${API}/api/stream`); es.onmessage = e => { try { patch(JSON.parse(e.data)); } catch (x) { console.error(x); } }; es.onerror = () => { if (stale()) say('Lost the score feed. Trying again.'); };
   setInterval(() => load().catch(() => {}), 3e5);
 }
-export async function trends(f) { try { const r = await fetch('/api/trends', { cache: 'no-store' }); if (r.ok) { S.trends = await r.json(); f(S.trends); } } catch {} setTimeout(trends, S.trends?.updated ? 3e5 : 8e3, f); }
+export async function trends(f) { try { const r = await fetch(`${API}/api/trends`, { cache: 'no-store' }); if (r.ok) { S.trends = await r.json(); f(S.trends); } } catch {} setTimeout(trends, S.trends?.updated ? 3e5 : 8e3, f); }
 export const ago = t => { const m = Math.max(1, Math.round((Date.now() - t) / 6e4)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
 /** A coin's own picture, or its first letter when there is none. */
 export const picUrl = (c, px) => { const s = [64, 128, 160, 256].find(n => n >= px) ?? 256; return `${c.img}?width=${s}&height=${s}&quality=80&format=auto`; }; // the only sizes the host serves

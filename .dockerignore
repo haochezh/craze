@@ -1,0 +1,10 @@
+.git
+node_modules
+**/node_modules
+.keys
+launch
+app/data
+Percolator
+svm-runner
+proofs
+netlify-dist

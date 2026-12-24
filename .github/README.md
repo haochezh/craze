@@ -11,7 +11,7 @@ Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-
 [![Licence](https://img.shields.io/badge/licence-Apache--2.0-96c0ff)](../LICENSE)
 [![Engine](https://img.shields.io/badge/engine-Percolator-ff6b2c)](https://github.com/aeyakovenko/percolator-lean)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [Proofs](#proofs) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Contributors](#contributors)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Proofs](#proofs) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Credits](#credits)
 
 </div>
 
@@ -152,6 +152,8 @@ No endpoint ever asks for a secret key.
 | `DATA_DIR` | `app/data` | Where score history is saved. Use a disk that survives restarts |
 | `MAX_TRADE_SOL` | `1` | Largest single position |
 | `TRUST_PROXY` | unset | Set to `1` only behind a proxy you control |
+| `CLIENT_IP_HEADER` | unset | Header your host puts the visitor's address in, if it always overwrites it. `x-real-ip` on Railway |
+| `ORIGINS` | unset | Other sites that may use this server, separated by commas |
 
 ```bash
 npm run build                            # bundle the browser code
@@ -160,6 +162,14 @@ npm run setup -- --cluster devnet        # show the plan and its cost, send noth
 npm run setup -- --cluster devnet --go   # create the markets
 CLUSTER=devnet npm start
 ```
+
+To host the pages apart from the server, build them with the two addresses and publish `netlify-dist`:
+
+```bash
+API=https://your-server SITE=https://your-site npm run build:netlify -w app
+```
+
+[`deploy/Dockerfile`](../deploy/Dockerfile) runs the server.
 
 Setup refuses to continue unless the program on that network is byte-for-byte the published Percolator build. Mainnet also needs `--real-sol`.
 
@@ -175,6 +185,7 @@ Setup refuses to continue unless the program on that network is byte-for-byte th
 | `sdk/` | Client library, and tests against the deployed program | CRAZE |
 | `proofs/` | Proofs of the rules CRAZE adds | CRAZE |
 | `app/` | Scores, trends, trading server and website | CRAZE |
+| `deploy/` | Container for the server | CRAZE |
 | `brand/` | Logo and screenshots | CRAZE |
 
 The deployed program is an earlier build than the source in this folder. CRAZE pins the deployed one by its hash.
@@ -201,16 +212,7 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 - [ ] Outside security review
 - [ ] Open to real SOL, with small limits
 
-## Contributors
-
-<table>
-<tr>
-<td align="center" width="180"><a href="https://github.com/haochezh"><img src="https://github.com/haochezh.png?size=160" width="80" alt=""><br><b>haochezh</b></a><br>CRAZE</td>
-<td align="center" width="180"><a href="https://github.com/aeyakovenko"><img src="https://github.com/aeyakovenko.png?size=160" width="80" alt=""><br><b>Anatoly Yakovenko</b></a><br>Percolator, the engine</td>
-<td align="center" width="180"><a href="https://github.com/claude"><img src="https://github.com/claude.png?size=160" width="80" alt=""><br><b>Claude</b></a><br>CRAZE code and proofs</td>
-</tr>
-</table>
-
+## Credits
 
 **[Percolator](https://github.com/aeyakovenko/percolator-lean) is the work of [Anatoly Yakovenko](https://github.com/aeyakovenko) and its contributors.** CRAZE is a public fork that keeps their full history, and none of it would exist without them. The SDK's byte layouts follow [percolator-cli](https://github.com/aeyakovenko/percolator-cli).
 

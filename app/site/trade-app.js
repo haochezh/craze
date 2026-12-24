@@ -15,7 +15,7 @@ $('#who').onclick = () => R.me ? openAccount() : openConnect();
 onChange(() => {
   const c = chain(), test = c && c.cluster !== 'mainnet'; if (R.on && !c) R.on = false;
   $('#mPaper').setAttribute('aria-pressed', !R.on); $('#mReal').setAttribute('aria-pressed', R.on); $('#mReal').textContent = test ? 'Test SOL' : 'Real SOL'; $('#mReal').disabled = !c; $('#mReal').title = c ? '' : 'Real trading isn’t open yet.'; $('#who').textContent = label(); $('#who').hidden = !c;
-  const s = $('#strip'), t = !c ? '' : c.cluster === 'local' ? 'Local test chain. The SOL here is free and resets when the server restarts.' : c.cluster === 'devnet' ? 'Solana’s test network. The SOL here is free and worth nothing.' : 'Real SOL. The engine is unaudited, so only trade what you can lose.'; s.hidden = !R.on || !t; s.textContent = t;
+  const s = $('#strip'), t = !c ? '' : c.cluster === 'local' ? 'CRAZE’s own test chain, running toly’s real program. The SOL here is free and resets when we restart it.' : c.cluster === 'devnet' ? 'Solana’s test network. The SOL here is free and worth nothing.' : 'Real SOL. The engine is unaudited, so only trade what you can lose.'; s.hidden = !R.on || !t; s.textContent = t;
   const L = 1e9, a = R.acct; $('#balT').textContent = R.on ? 'Free to trade' : 'Paper balance';
   if (R.on) { $('#bal').textContent = a ? sol(Number(a.free) / L) : '–'; $('#worth').textContent = a ? sol(Number(a.equity) / L) : '–'; }
   else { $('#bal').textContent = sol(S.acct.sol); $('#worth').textContent = sol(Math.max(0, S.acct.pos.reduce((t, p) => { const m = S.data.metas.find(z => z.slug === p.slug); return t + p.coll + (m ? pnl(p, m.score) : 0); }, S.acct.sol))); }

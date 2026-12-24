@@ -10,9 +10,10 @@ import { Feed, readJson } from './feed.mjs';
 import { Trends } from './trends.mjs';
 import { Exchange, Refused } from './chain.mjs';
 import { GENESIS, loadKeys } from './setup.mjs';
+import { headers } from './headers.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url)), site = join(root, 'site'), data = process.env.DATA_DIR || join(root, 'data');
-const PORT = process.env.PORT || 8101, CLUSTER = process.env.CLUSTER || 'off', proxied = process.env.TRUST_PROXY === '1';
+const PORT = process.env.PORT || 8101, CLUSTER = process.env.CLUSTER || 'off', proxied = process.env.TRUST_PROXY === '1', ipHeader = process.env.CLIENT_IP_HEADER?.toLowerCase();
 const feed = await new Feed(join(data, 'history.json')).load(), trends = await new Trends(join(data, 'trends.json')).load();
 const live = (slug) => { const m = feed.db.metas[slug]; return m && feed.isOpen(m) ? m : null; };
 
@@ -51,7 +52,7 @@ const liquidation = (a, leg, m, by) => {
 // ------------------------------------------------------------------ http
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body, (_, v) => (typeof v === 'bigint' ? v.toString() : v))); };
 const hits = new Map(); setInterval(() => hits.clear(), 6e4).unref();
-const limited = (req, cost, cap) => { const ip = (proxied && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress, n = (hits.get(ip) || 0) + cost; hits.set(ip, n); return n > cap; };
+const limited = (req, cost, cap) => { const ip = (ipHeader && String(req.headers[ipHeader] || '').trim()) || (proxied && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress, n = (hits.get(ip) || 0) + cost; hits.set(ip, n); return n > cap; };
 const body = (req) => new Promise((ok, no) => { let s = ''; req.setEncoding('utf8'); req.on('data', (d) => { s += d; if (s.length > 6000) { no(new Refused('That request is too large.')); req.destroy(); } }).on('end', () => { try { const v = JSON.parse(s); v && typeof v === 'object' ? ok(v) : no(new Refused('That request is not valid.')); } catch { no(new Refused('That request is not valid.')); } }).on('error', no); });
 const key = (v) => { try { const k = new PublicKey(String(v)); if (PublicKey.isOnCurve(k.toBytes())) return k; } catch { /* below */ } throw new Refused('That is not a wallet address.'); };
 const bytes = (v) => { if (typeof v !== 'string' || !/^[A-Za-z0-9+/=]{100,2000}$/.test(v)) throw new Refused('That transaction is not valid.'); return Buffer.from(v, 'base64'); };
@@ -64,12 +65,17 @@ const POST = {
 const listeners = new Set(), publish = () => { const s = `data: ${JSON.stringify(tick(), (_, v) => (typeof v === 'bigint' ? v.toString() : v))}\n\n`; for (const r of listeners) r.write(s); };
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const pages = { '/': 'index.html', '/trade': 'trade.html', '/docs': 'docs.html' };
-const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://cdn.dexscreener.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
+const SAFE = headers(), origins = new Set((process.env.ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)); // other sites allowed to use this server
 
 http.createServer(async (req, res) => {
   let path; try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   for (const k in SAFE) res.setHeader(k, SAFE[k]);
   if (path.startsWith('/api/')) {
+    if (origins.size) res.setHeader('vary', 'origin');
+    if (origins.has(req.headers.origin)) {
+      res.setHeader('access-control-allow-origin', req.headers.origin);
+      if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' }); return res.end(); }
+    }
     try {
       if (limited(req, req.method === 'POST' ? 5 : 1, 300)) return json(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       if (req.method === 'GET' && path === '/api/metas') return json(res, 200, metas());

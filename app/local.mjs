@@ -15,7 +15,7 @@ export function rpc(L, { gift = 0n } = {}) {
   return {
     getSlot: async () => Number(L.svm.getClock().slot), getMinimumBalanceForRentExemption: async (s) => Number(L.svm.minimumBalanceForRentExemption(BigInt(s))),
     getLatestBlockhash: async () => ({ blockhash: L.svm.latestBlockhash(), lastValidBlockHeight: 1e9 }), getMultipleAccountsInfo: async (ks) => ks.map(get),
-    getBalance: async (k) => { const a = k.toBase58(); if (gift && !given.has(a) && !L.svm.getBalance(a)) { given.add(a); L.svm.airdrop(a, gift); } return Number(L.svm.getBalance(a) ?? 0n); },
+    getBalance: async (k) => { const a = k.toBase58(); if (gift && given.size < 20_000 && !given.has(a) && !L.svm.getBalance(a)) { given.add(a); L.svm.airdrop(a, gift); } return Number(L.svm.getBalance(a) ?? 0n); },
     getProgramAccounts: async (p, { filters }) => L.svm.getProgramAccounts(p.toBase58()).map((a) => ({ pubkey: new PublicKey(a.address), account: { data: Buffer.from(a.data) } })).filter((x) => x.account.data.length === filters[0].dataSize && new PublicKey(x.account.data.subarray(24, 56)).toBase58() === filters[1].memcmp.bytes),
     sendRawTransaction: async (raw) => { L.raw(Transaction.from(raw)); const s = createHash('sha256').update(raw).digest('hex'); seen.add(s); L.skip(3n); return s; },
     getSignatureStatuses: async ([s]) => ({ value: [seen.has(s) ? { err: null, confirmationStatus: 'confirmed' } : null] }),

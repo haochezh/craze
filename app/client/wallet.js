@@ -43,7 +43,7 @@ export async function resume() {
 
 // ------------------------------------------------------------------ money
 export async function api(path, body) {
-  let r, d; try { r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }); d = await r.json(); } catch { throw new Problem('CRAZE’s server did not answer. Check your account before trying again.'); }
+  let r, d; try { r = await fetch(`${document.querySelector('meta[name="craze-api"]')?.content ?? ''}${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }); d = await r.json(); } catch { throw new Problem('CRAZE’s server did not answer. Check your account before trying again.'); }
   if (!r.ok) throw Object.assign(new Problem(d.error || 'Something went wrong.'), { signature: d.signature }); return d;
 }
 const need = () => { if (!me) throw new Problem('Connect a wallet first.'); return new PublicKey(me.address); };
