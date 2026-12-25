@@ -10,6 +10,7 @@ Built on [Percolator](https://github.com/aeyakovenko/percolator-lean), the open-
 [![Release](https://img.shields.io/github/v/release/haochezh/craze?include_prereleases&color=ff6b2c&label=release)](https://github.com/haochezh/craze/releases)
 [![Licence](https://img.shields.io/badge/licence-Apache--2.0-96c0ff)](../LICENSE)
 [![Engine](https://img.shields.io/badge/engine-Percolator-ff6b2c)](https://github.com/aeyakovenko/percolator-lean)
+[![X](https://img.shields.io/badge/@crazepercolator-07070a?logo=x)](https://x.com/crazepercolator)
 
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [Proofs](#proofs) · [SDK](#sdk) · [API](#api) · [Run your own](#run-your-own) · [Safety](#safety) · [Credits](#credits)
 
