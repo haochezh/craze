@@ -99,7 +99,7 @@ You trade against the house, an account funded by whoever runs CRAZE. Collateral
 
 ## Proofs
 
-Percolator's own rules are proved in Lean by its authors. [`proofs/`](../proofs) covers the rules CRAZE adds, written in AnTT, the proof language of [Rattle](https://github.com/anthropics/rattle), and [checked from scratch on GitHub](https://github.com/haochezh/craze/actions/workflows/rattle.yml) whenever they change.
+Percolator's own rules are proved in Lean by its authors. Those proofs cover [the source code](../AUDIT.md), not the compiled program on Solana. [`proofs/`](../proofs) covers the rules CRAZE adds, written in AnTT, the proof language of [Rattle](https://github.com/anthropics/rattle), and [checked from scratch on GitHub](https://github.com/haochezh/craze/actions/workflows/rattle.yml) whenever they change.
 
 | Proved for every input | In plain words |
 |---|---|
@@ -182,7 +182,7 @@ Setup refuses to continue unless the program on that network is byte-for-byte th
 | Path | What it is | From |
 |---|---|---|
 | `Percolator/`, `Percolator.lean`, `svm-runner/`, `scripts/` | The engine, its proofs and tools | [percolator-lean](https://github.com/aeyakovenko/percolator-lean) |
-| `README.md`, `ARCHITECTURE.md`, `INVARIANTS.md`, `PROOFS.md` | The engine's documentation | [percolator-lean](https://github.com/aeyakovenko/percolator-lean) |
+| `README.md`, `AUDIT.md`, `OPS.md`, `docs/` | The engine's documentation | [percolator-lean](https://github.com/aeyakovenko/percolator-lean) |
 | `sdk/` | Client library, and tests against the deployed program | CRAZE |
 | `proofs/` | Proofs of the rules CRAZE adds | CRAZE |
 | `app/` | Scores, trends, trading server and website | CRAZE |
