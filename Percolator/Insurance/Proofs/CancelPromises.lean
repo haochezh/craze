@@ -1,13 +1,13 @@
 import LeanSVM.Verify.HandlerMeets
-import Percolator.Insurance.Audit.InsuranceCancel
+import Percolator.Insurance.Audit.InsuranceRequest
 import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.CancelRun
-import Percolator.Insurance.Abi.InsuranceCpi
+import Percolator.Insurance.Abi.Insurance
 
 /-!
 # Percolator.Insurance.Proofs.CancelPromises
 
-Op 5: each promise of `Audit/InsuranceCancel.lean`, on the deployed dispatcher.
+Op 5: each promise about `Cancel` in `Audit/InsuranceRequest.lean`, on the deployed dispatcher.
 -/
 set_option autoImplicit false
 
@@ -17,7 +17,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
 open Percolator.Insurance.Proofs.CancelRun
 
 theorem row : ((5 : UInt8), CheckedDispatch.exactly InsuranceModule.Cancel.count
@@ -40,21 +39,21 @@ theorem meets_iff (d : Cancel) : (1 ≤ d.ix.size ∧ d.Meets (cancel d.c.slot))
     exact ⟨d.opcode.1, count, distinct, specs.mpr ⟨writable, record, signed⟩, (), (), reads.mpr ⟨owner, asked⟩, rfl⟩
 
 theorem succeeds_iff (d : Cancel) : d.ok ↔ 1 ≤ d.ix.size ∧ d.Meets (cancel d.c.slot) :=
-  d.quiet_iff cancel table row (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
+  d.quiet_iff cancel dispatch_rows row (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
 
 theorem only_and_always : Cancel.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry cancel LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide), fun d =>
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide), fun d =>
     (succeeds_iff d).trans (meets_iff d)⟩
 
 /-- The five fields that a cancellation writes. -/
 def fields (slot : UInt64) : List Receipt.Put :=
-  [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
+  [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
 
 theorem wrote (d : Cancel) (ok : d.ok) :
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d.c.slot)).words)] [] ∧ d.calls = [] := by
   obtain ⟨_, _, _, _, _, _, read, _⟩ := (meets_iff d).mpr ((only_and_always.2 d).mp ok)
-  obtain ⟨_, calls, wrote⟩ := d.quiet_did cancel table row (cancel_safe _) (cancel_bounded _)
+  obtain ⟨_, calls, wrote⟩ := d.quiet_did cancel dispatch_rows row (cancel_safe _) (cancel_bounded _)
     (fun _ _ _ _ => rfl) ok
   exact ⟨wrote () () read rfl, calls⟩
 
@@ -90,9 +89,8 @@ theorem nothing_else : Cancel.NothingElse := fun d ok => by
 
 /-! ### An example that works -/
 
-/-- A receipt with 1,000 shares, 400 of them requested at slot 20. -/
-def queued : Chain := mkInsChain 80
-  [mkCpiReceiptAcct insInstantPoolKey insOwnerKey 1_000 10 400 120 20 2_000, mkSysAcct insOwnerKey 500_000]
+/-- A receipt with 1,000 shares, 400 of them requested at slot 50. -/
+def queued : Chain := mkInsChain 80 cancelWithdrawAccts
 
 def attempt : Audit.Cancel where
   c := queued
@@ -112,13 +110,13 @@ def attempt : Audit.Cancel where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested insPid
   unlinked := unlinked_nil
 
-theorem works : Cancel.Works :=
+theorem someCallSucceeds : Cancel.SomeCallSucceeds :=
   ⟨attempt, (only_and_always.2 attempt).mpr (by
     unfold Cancel.Allowed Attempt.Distinct IsRecord
     exact ⟨rfl, by decide +kernel, ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl,
       by decide +kernel, .head _, by decide +kernel⟩), by decide +kernel⟩
 
-theorem cancel_promises : Cancel.Promises := ⟨only_and_always, request_is_gone, nothing_else, works⟩
+theorem cancel_promises : Cancel.Promises := ⟨only_and_always, request_is_gone, nothing_else, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.CancelPromises
 

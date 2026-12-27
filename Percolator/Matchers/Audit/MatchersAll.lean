@@ -1,23 +1,32 @@
-import Percolator.Matchers.Audit.Matcher
+import Percolator.Matchers.Audit.PropAmm
 import Percolator.Matchers.Audit.LimitBook
 
 /-!
 # Percolator.Matchers.Audit.MatchersAll
 
-Audit bundle of the two companion matchers: the 4 universal promises and 4 concrete (`∃`) non-vacuity witnesses
-of the quote matcher (`Percolator.Matcher`), and the sentences of the Limit
-order book (`Percolator.Matchers.Audit.LimitBook`). Zero transitive imports of `Percolator.Core.*`.
+Audit bundle of the two companion matchers: the sentences of the PropAMM (`Percolator.Matchers.Audit.PropAmm`) and of the
+Limit order book (`Percolator.Matchers.Audit.LimitBook`). Zero transitive imports of `Percolator.Core.*`.
 -/
 namespace Percolator.Matchers.Audit
+
+open Percolator.PropAmm.Audit in
+/-- Every sentence of the PropAMM. -/
+def PropAmmPromises : Prop :=
+  OnlyFourCalls ∧ EmptyRefused ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧
+  UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
+  UpdateLeavesQuotable ∧ SomeUpdateSucceeds ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
+  SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OlderIsNeverCheaper ∧
+  TakerPaysAtMostTheWidestDistance ∧
+  OwnerStays ∧ OnlyNotesWritePrices ∧ NotedTimesOnlyMoveForward
 
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/
 def LimitBookPromises : Prop :=
-  OnlySixCalls ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ FillWorks ∧ SomeFill ∧ LimitAndSize ∧
-  LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
+  OnlySixCalls ∧ EmptyRefused ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ QuoteWorks ∧ QuoteGoodAnswer ∧ SomeQuote ∧
+  LimitAndSize ∧ LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
 
 /-- Master security bundle across both companion matchers. -/
 def MatchersAllPromises : Prop :=
-  MatcherPromises ∧ LimitBookPromises
+  PropAmmPromises ∧ LimitBookPromises
 
 end Percolator.Matchers.Audit

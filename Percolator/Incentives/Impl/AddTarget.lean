@@ -1,7 +1,6 @@
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.DispatchRows
 import Percolator.Incentives.Impl.Errors
 import Percolator.Incentives.Impl.Veto
 
@@ -55,7 +54,7 @@ structure AddTargetOut where
       pendingActivateEpoch := out.activate, pendingPropId := v.id, payer := v.payerKey }
 
 open AddAcc in
-@[inline] def addTarget (_ : UInt64) : VerifiedHandlerN 1 (Fin AddAcc.count) 1 AddTargetView AddTargetOut where
+@[inline] def addTarget (_ : UInt64) : Handler 1 (Fin AddAcc.count) 1 AddTargetView AddTargetOut where
   targets := fun _ => cfg
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (payer, { signer := true, writable := true }), (target, { writable := true })]
@@ -92,10 +91,5 @@ open AddAcc in
     return ⟨activate, count, reserve⟩
   fields := fun _ _ _ out => IncentiveConfig.set [.targetCount out.count, .weightReserve out.reserve]
   event := fun v slot out => ⟨9, v.id, slot, out.activate, 0⟩
-
-def addTargetCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry addedTarget addTarget Err.invalidAccountData input)
-
-def addTargetEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 6 addTargetCreate refused input
 
 end Percolator.Incentives

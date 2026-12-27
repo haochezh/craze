@@ -99,7 +99,10 @@ theorem openPool_calls (d : OpenPool) (h : d.ok) : ∀ call ∈ d.calls, call.pr
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [openPoolCreate_eq] at ran
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
-    Handler.ran_create openPool (create := newPool) (pool_safe _) (pool_bounded _) d.fits ran (fun i => i.elim0)
+    Handler.ran_create openPool (create := newPool) (pool_safe _) (pool_bounded _) d.fits ran (fun i => by
+      match i with
+      | 0 => exact ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩
+      | 1 => exact ⟨show (1 : Fin 5) ≠ 3 by decide, show (1 : Fin 5) ≠ 2 by decide⟩)
       (show PoolAcc.count < 2 ^ 64 by decide)
   exact calls
 
@@ -161,13 +164,9 @@ theorem openCheckpoint_calls (d : OpenCheckpoint) (h : d.ok) : ∀ call ∈ d.ca
   exact calls
 
 theorem onlyClaimCallsToken : OnlyClaimCallsToken := by
-  refine ⟨fun d h => ?_, openPool_calls, applyRate_calls, addFirst_calls, addTarget_calls, applyWeight_calls,
-    openCheckpoint_calls, init_calls, submit_calls, closeCheckpoint_calls, closeApplied_calls, vetoRate_calls,
-    vetoWeight_calls, vetoAdd_calls⟩
-  obtain ⟨-, -, -, -, -, made, -⟩ := claim_effect d h
-  obtain ⟨mint, only, is⟩ := made
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, cap, token, -⟩ := claim_onlyIf d h
-  exact ⟨mint, only, token ▸ is, cap⟩
+  exact ⟨openPool_calls, applyRate_calls, addFirst_calls, addTarget_calls, applyWeight_calls, openCheckpoint_calls,
+    init_calls, submit_calls, closeCheckpoint_calls, closeApplied_calls, vetoRate_calls, vetoWeight_calls,
+    vetoAdd_calls⟩
 
 end Percolator.Incentives
 

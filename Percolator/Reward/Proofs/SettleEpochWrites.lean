@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.HandlerContract.Contract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.SettleEpoch
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched)
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
@@ -24,19 +24,19 @@ variable {d : Call} {x : Query.Inputs (Fin 6)} {a : SettleRead} {b : SettlePlan}
 theorem Ran.data (r : Ran d x a b) (i : Fin 6) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
   congrArg ChainAcct.data (r.saw.acct i)
 
-theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Settle.config ((settleEpoch 0).specs[0]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[0]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Settle.config ((settleChecks 0).specs[0]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[0]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
-theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Settle.epoch ((settleEpoch 0).specs[1]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[1]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Settle.epoch ((settleChecks 0).specs[1]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[1]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
-theorem Ran.escrowSat (r : Ran d x a b) : AccountSpec.Sat x Settle.escrow ((settleEpoch 0).specs[2]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[2]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.escrowSat (r : Ran d x a b) : AccountSpec.Sat x Settle.escrow ((settleChecks 0).specs[2]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[2]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
 theorem Ran.configData (r : Ran d x a b) : (x.acct Settle.config).data = d.cfgData d.c := by
@@ -57,7 +57,7 @@ theorem Ran.fields (r : Ran d x a b) : a.pot = d.epoch.before.pot ∧ a.total = 
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Ran.passed (_r : Ran d x a b) : Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b =
-    if a.total != 0 then [x.key Settle.escrow, x.key Settle.mint] else [] := by
+    if a.total != 0 then [x.key Settle.escrow, x.key Settle.burnTo] else [] := by
   split
   all_goals rfl
 
@@ -83,7 +83,7 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Settle.config, (settleConfigWrites b).words),
       (x.key Settle.epoch, (settleEpochWrites b).words)])
-    (notCalled : i ∉ [Settle.escrow, Settle.mint]) :
+    (notCalled : i ∉ [Settle.escrow, Settle.burnTo]) :
     ∃ old, d.c.accts (x.key i) = some old ∧ d.c.acctOrEmpty (x.key i) = old ∧
       d.committed.accts (x.key i) = some { old with data := patched old.data words } := by
   obtain ⟨old, found, same, _, _⟩ := r.saw.account sat program
@@ -100,12 +100,12 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
   exact ⟨old, found, (r.saw.acct i).symm.trans same, after⟩
 
 def configWords (b : SettlePlan) : Contract.Words :=
-  [(344, b.rate), (360, 0), (368, b.rollover), (376, b.pending)]
+  [(280, b.rate), (296, 0), (304, b.rollover), (312, b.pending)]
 
 def epochWords (b : SettlePlan) : Contract.Words := [(0, Rec.Epoch.marker.toUInt64 + 0x100000000), (72, b.paid)]
 
 theorem Ran.configAfter (r : Ran d x a b) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 408 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 336 := by
   have words : (settleConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -121,7 +121,7 @@ theorem Ran.configAfter (r : Ran d x a b) :
   exact (ofNat_eq_iff (d.small Settle.config)).mp exact_
 
 theorem Ran.epochAfter (r : Ran d x a b) :
-    d.epochData d.committed = patched (d.epochData d.c) (epochWords b) ∧ (d.epochData d.c).size = 112 := by
+    d.epochData d.committed = patched (d.epochData d.c) (epochWords b) ∧ (d.epochData d.c).size = 96 := by
   have words : (settleEpochWrites b).words = epochWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.epochSat rfl
     (by
@@ -136,7 +136,7 @@ theorem Ran.epochAfter (r : Ran d x a b) :
   rw [r.epochData] at exact_
   exact (ofNat_eq_iff (d.small Settle.epoch)).mp exact_
 
-theorem config_word (data : ByteArray) (size : data.size = 408) (b : SettlePlan) :
+theorem config_word (data : ByteArray) (size : data.size = 336) (b : SettlePlan) :
     ∀ word ∈ configWords b, byteArrayReadU64 (patched data (configWords b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [configWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
@@ -149,7 +149,7 @@ theorem config_word (data : ByteArray) (size : data.size = 408) (b : SettlePlan)
       dsimp only
       decide
 
-theorem epoch_word (data : ByteArray) (size : data.size = 112) (b : SettlePlan) :
+theorem epoch_word (data : ByteArray) (size : data.size = 96) (b : SettlePlan) :
     ∀ word ∈ epochWords b, byteArrayReadU64 (patched data (epochWords b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [epochWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq,
@@ -166,7 +166,7 @@ theorem Ran.keptAll (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Settle.config, (settleConfigWrites b).words),
       (x.key Settle.epoch, (settleEpochWrites b).words)])
-    (notCalled : i ∉ [Settle.escrow, Settle.mint]) :
+    (notCalled : i ∉ [Settle.escrow, Settle.burnTo]) :
     d.committed.acctOrEmpty (x.key i) =
       { d.c.acctOrEmpty (x.key i) with data := (d.committed.acctOrEmpty (x.key i)).data } := by
   obtain ⟨old, _, before, after⟩ := r.written sat program listed notCalled

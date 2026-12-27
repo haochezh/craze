@@ -21,16 +21,23 @@ open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
-theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
-  refine (startEpoch now).safe
+/-- What `startEpoch` checks, reads and writes. It is the same for every signer, so this one stands for all. -/
+noncomputable abbrev startChecks (now : UInt64) : DslMultiWrite.VerifiedHandlerN 2 (Fin 10) 1 StartRead StartPlan :=
+  (startEpoch ((startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff).signer
+    ⟨fun _ => systemProgId, fun _ => ⟨systemProgId, systemProgId, 0, .empty, false⟩,
+      fun _ => false, fun _ => false, .empty, systemProgId, []⟩)
+    now).toVerifiedHandlerN
+
+theorem start_safe (now : UInt64) : (startChecks now).toUpdateN.Safe := by
+  refine (startChecks now).safe
     (tSpecs := fun i => if i = 0 then
       { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
         tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic }
     else
-      { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
-        tag := some (0, 0), errTag := Err.accountAlreadyInitialized })
+      { signer := true, writable := true, owner := .program, minSize := Rec.Epoch.size,
+        exactSize := some Rec.Epoch.size, tag := some (0, 0), errTag := Err.accountAlreadyInitialized })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j, ne with
     | 0, 0, ne => exact absurd rfl ne
@@ -48,15 +55,18 @@ theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
     | 1 => rfl
   · match i with
     | 0 =>
-      simp only [startEpoch, startConfigWrites, Writes.putPubkey, Writes.putPubkeyWords, Writes.put, Writes.nil,
-        HandlerContract.Contract.Fits, Fin.isValue, ↓reduceIte]
+      simp only [startChecks, startEpoch, startConfigWrites, Writes.putPubkey,
+        Writes.putPubkeyWords, Writes.put, Writes.nil,
+        HandlerContract.Contract.Fits,
+        Fin.isValue, ↓reduceIte]
       repeat' apply And.intro
       all_goals
         dsl_each
           dsimp only
           decide
     | 1 =>
-      simp only [startEpoch, startEpochWrites, Writes.putPubkey, Writes.putPubkeyWords, Writes.put, Writes.nil,
+      simp only [startChecks, startEpoch, startEpochWrites, Writes.putPubkey,
+        Writes.putPubkeyWords, Writes.put, Writes.nil,
         HandlerContract.Contract.Fits]
       repeat' apply And.intro
       all_goals
@@ -64,9 +74,9 @@ theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
           dsimp only
           decide
 
-theorem start_bounded (now : UInt64) : (startEpoch now).toUpdateN.Bounded := by
-  refine (startEpoch now).bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [startEpoch, List.mem_cons, List.not_mem_nil, or_false] at hp
+theorem start_bounded (now : UInt64) : (startChecks now).toUpdateN.Bounded := by
+  refine (startChecks now).bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [startChecks, startEpoch, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl
     all_goals exact ⟨trivial, by decide⟩
   change startRead.bounded x
@@ -106,8 +116,8 @@ theorem claim_sized : Handler.WellSized claimCall := by
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
 /-- The instruction as `signedEntry` runs it. -/
-abbrev startEntry : Ptr → SolanaM Unit :=
-  Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startEpoch claimCall
+noncomputable abbrev startEntry : Ptr → SolanaM Unit :=
+  Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startChecks claimCall
     (fun a _ _ => a.claim != 0) PErr.aliasedAccounts
 
 theorem handle_eq (input : Ptr) : handleStartEpoch input = startEntry input :=
@@ -157,13 +167,17 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 10)) (a : StartRead) (b : StartP
   distinct : (List.ofFn x.key).Nodup
   apart : x.key Start.config ≠ x.key Start.epoch
   address : (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff).matchesPda x = true
-  sat : ∀ q ∈ (startEpoch d.c.slot).specs, q.2.Sat x q.1
+  sat : ∀ q ∈ (startChecks d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
   priced : Priced a.rollover a.claim a.minBatch a.rate d.c.slot a.slots a.previous a.over b
   called : Handler.Called x (if a.claim != 0 then some claimCall else none) a d.c.slot b d.calls
   wrote : WroteBut d.c d.committed d.pid [(x.key Start.config, (startConfigWrites a b).words),
     (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)]
     (Handler.passedTo x (if a.claim != 0 then some claimCall else none) a d.c.slot b)
+  isInputs : ∀ count : 10 ≤ d.metas.length,
+    x = Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10
+  readEval : (startChecks d.c.slot).read.eval x = .ok a
+  computed : ((startChecks d.c.slot).compute a d.c.slot).eval = .ok b
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   have routed : RanCalling startEpochEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
@@ -178,12 +192,12 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
     exact inner
   have apart : StrictInput.Prefix 10 d.c d.metas d.sg d.ix d.pid := by
     obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
-    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 10 < 2 ^ 64)
+    exact (HandlerContract.StrictInput.Prefix.of_ok PErr.aliasedAccounts d.fits same (by decide : 10 < 2 ^ 64)
       (by
         unfold startEntry Handler.signedEntry at run
         exact run)).2
   obtain ⟨count, a, b, saw, address, sat, read, computed, different, made, _, wrote, -⟩ :=
-    Handler.ran_signed startEpoch (start_safe _) (start_bounded _) claim_sized d.fits called
+    Handler.ran_signed startChecks (start_safe _) (start_bounded _) claim_sized d.fits called
   have keys := saw.keys
   have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10) :=
     ⟨(d.key_eq saw Start.config).symm, (d.key_eq saw Start.epoch).symm, (d.key_eq saw Start.dex).symm,
@@ -191,7 +205,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       (d.key_eq saw Start.dexVault).symm, (d.key_eq saw Start.quoteVault).symm, (d.key_eq saw Start.token).symm,
       (d.key_eq saw Start.core).symm⟩
   refine ⟨_, a, b, ⟨saw, ten, named, keys ▸ apart.unique, different 0 1 (by decide), address, sat, checked read ?_,
-    priced computed, made, wrote⟩⟩
+    priced computed, made, wrote, fun _ => rfl, read, computed⟩⟩
   rw [congrArg (fun a : ChainAcct => a.data.size) (saw.acct Start.market)]
   change (d.c.acctOrEmpty ((Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10).key
     Start.market)).data.size < 2 ^ 64

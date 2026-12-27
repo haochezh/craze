@@ -150,9 +150,9 @@ theorem rate_works (d : VetoRate) (allowed : RateAllowed d) : d.ok := by
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun k _ => Or.inl ⟨trivial, fun h => h⟩) d.fits count unique
     (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide) sat
-    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨_, _, _, post, _, _, _, run, _⟩ := works
-  refine ⟨post, ?_⟩
+    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, _, _, _, run, -, -, -, -, -, accepted⟩ := works
+  refine ⟨post, ?_, accepted⟩
   have handler : entry ACC_MEM_LO d.start = vetoRateEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, vetoRateEntry) ∈ rows := by
       rw [d.opcode.2]
@@ -233,20 +233,22 @@ theorem rate_full (d : VetoRate) (h : d.ok) :
 
 theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := (rate_full d h).1
 
-theorem vetoRate_onlyIf : VetoRate.OnlyIf := fun d h => by
+theorem vetoRate_onlyIf : ∀ d : VetoRate, d.ok → d.Allowed := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩ := rate_onlyIf d h
   exact ⟨a1, a2, a3, ⟨a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩, a15, a16⟩
 
-theorem vetoRate_works : VetoRate.Works := fun d h => by
+theorem vetoRate_works : ∀ d : VetoRate, d.Allowed → d.ok := fun d h => by
   obtain ⟨a1, a2, a3, ⟨a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩, a15, a16⟩ := h
   exact rate_works d ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩
 
 theorem vetoRate_effect : VetoRate.Effect := fun d h => rate_effect d h
 
-#print axioms vetoRate_onlyIf
-#print axioms vetoRate_works
+theorem vetoRate_whoCan : VetoRate.WhoCan := fun d => ⟨vetoRate_onlyIf d, vetoRate_works d⟩
+
+#print axioms vetoRate_whoCan
 #print axioms vetoRate_effect
 
-theorem vetoRate_keeps : VetoRate.KeepsMarkers := fun d h => (rate_full d h).2
+theorem vetoRate_keeps : ∀ d : VetoRate, d.ok → byteArrayReadU32 d.cfg.new.data 0 = CONFIG :=
+  fun d h => (rate_full d h).2
 
 end Percolator.Incentives

@@ -4,6 +4,7 @@ import Percolator.Governance.Audit.Decide
 import Percolator.Governance.Audit.Lock
 import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Audit.Vote
+import Percolator.OnlyItSigns
 
 /-!
 # Over any history
@@ -60,17 +61,25 @@ def OnlyTheOwnerChangesAnEscrow : Prop := ∀ (dep : Deployment) (c c' : Chain) 
   (IsEscrow c' dep.progId k ∧ escrowAt c' k = escrowAt c k) ∨
   ∃ ms signers data calls, entry = .ours ms signers data calls ∧ (escrowAt c k).owner ∈ signers
 
-/-- Only the program signs for the owners of the vaults. They are addresses that are made from the address of the
-program, and Solana lets no key and no other program sign for those. -/
-def OnlyItSigns (dep : Deployment) : Prop := ∀ realm k, AtCanonical (vaultSeeds realm) dep.progId k →
-  dep.isOffCurve k ∧ dep.isProgPda k ∧ ¬ dep.pdaSigns k
+/-- Only the program signs for the owners of the vaults of all realms on `c` (`OnlyItSigns`). They are addresses that
+are made from the address of the program, and Solana lets no key and no other program sign for those. So nobody can
+make a multisig account of the token program at such an address either. -/
+def OnlyItSignsForTheVaults (dep : Deployment) (c : Chain) : Prop :=
+  ∀ realm k, IsRealm c dep.progId realm → AtCanonical (vaultSeeds realm) dep.progId k →
+    OnlyItSigns dep k ∧ ¬ MultisigShaped (c.acctOrEmpty k)
+
+/-- `OnChain`, on a way where this holds before every step. -/
+def OnChainAlone (dep : Deployment) (c : Chain) : Prop :=
+  dep.entrypoint = dispatch ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
+  ∃ c₀ history, StartsNew dep.progId c₀ ∧
+    HistoryPath (fun a e b => OnlyItSignsForTheVaults dep a ∧ EntryStep dep a e b) c₀ history c
 
 /-- 3. At any time the vault of a realm holds at least the coins of all its escrows together, and only this program can
-take coins out of it. So every owner can take out what their escrow holds, whatever the others do
-(`UnlockCoins.Works`). A mint's freeze authority could block a vault. The model of the token program leaves that out;
-`InitGovRealm` refuses a mint that has one (`NobodyCanFreeze`). -/
-def TheVaultHoldsEveryStake : Prop := ∀ (dep : Deployment) (c : Chain) (realm : Pubkey), OnChain dep c →
-  OnlyItSigns dep → IsRealm c dep.progId realm →
+take coins out of it. The vault is never frozen: `InitGovRealm` refuses a mint with a freeze authority
+(`NobodyCanFreeze`). So every owner can take out what their escrow holds, whatever the others do
+(`UnlockCoins.Works`). -/
+def TheVaultHoldsEveryStake : Prop := ∀ (dep : Deployment) (c : Chain) (realm : Pubkey), OnChainAlone dep c →
+  IsRealm c dep.progId realm →
   let r := realmAt c realm
   let vault := c.acctOrEmpty r.escrowVault
   (∃ authority, AtCanonical (vaultSeeds realm) dep.progId authority ∧ OnlyFor vault r.mint authority) ∧
@@ -150,15 +159,32 @@ def AVetoHitsItsTarget : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey)
 def KindsAreKnown : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey), OnChain dep c →
   IsProposal c dep.progId k → IsKind (proposalAt c k).actionKind
 
+/-- `d` succeeded and voted on the proposal `p` at `k`: it was cast at that address, on the same realm and number. -/
+def VoteOn (d : Vote) (k : Pubkey) (p : GovProposal) : Prop :=
+  d.ok ∧ d.proposal.key = k ∧ d.proposal.before.realm = p.realm ∧ d.proposal.before.proposalId = p.proposalId
+
+/-- 12. **The tally is exactly the votes.** Take any history that starts where the program owns no account, and any
+proposal at its end. No votes cast on it in such a history add up to more than its tally, and some add up to exactly its
+tally. A vote counts the coins of its escrow. Nobody is in such a list twice (`NoDoubleVote`). There is no tally of "no"
+votes: the program only counts "yes". -/
+def TallyIsTheVotes : Prop := ∀ (dep : Deployment) (c₀ c : Chain) (history : List TxEntry) (k : Pubkey),
+  OnChain dep c₀ → (∀ a, (c₀.acctOrEmpty a).owner ≠ dep.progId) → HistoryPath (EntryStep dep) c₀ history c →
+  IsProposal c dep.progId k →
+  let p := proposalAt c k
+  (∀ ds : List Vote, InRow dep c₀ ds c → (∀ d ∈ ds, VoteOn d k p) →
+    (ds.map fun d => d.escrow.before.amount.toNat).sum ≤ p.yesVotes.toNat) ∧
+  ∃ ds : List Vote, InRow dep c₀ ds c ∧ (∀ d ∈ ds, VoteOn d k p) ∧
+    (ds.map fun d => d.escrow.before.amount.toNat).sum = p.yesVotes.toNat
+
 def HistoryPromises : Prop :=
   EveryCallIsDescribed ∧ OnlyTheOwnerChangesAnEscrow ∧ TheVaultHoldsEveryStake ∧ NoDoubleVote ∧
   VotedCoinsStay ∧ EveryCoinCountsOnce ∧ VotesAtTheirAddress ∧ OneProposalPerNumber ∧ WhatPassedStays ∧
-  AVetoHitsItsTarget ∧ KindsAreKnown
+  AVetoHitsItsTarget ∧ KindsAreKnown ∧ TallyIsTheVotes
 
 /-- There is such a history: a realm opens, a voter locks coins in an escrow and votes with it on a proposal, and later
 that proposal passes. -/
 def HistoryPromisesNV : Prop := ∃ (dep : Deployment) (lock : LockCoins) (vote : Vote) (pass : Finalize),
-  dep.progId ≠ splTokenProgId ∧ OnlyItSigns dep ∧ Later dep lock vote ∧ Later dep vote pass ∧
+  dep.progId ≠ splTokenProgId ∧ OnChainAlone dep pass.c ∧ Later dep lock vote ∧ Later dep vote pass ∧
   lock.ok ∧ vote.ok ∧ pass.ok ∧ lock.escrow.key = vote.escrow.key ∧ vote.proposal.key = pass.proposal.key
 
 end Percolator.Governance.Audit

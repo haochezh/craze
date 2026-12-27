@@ -47,13 +47,9 @@ structure ApplyWeightOut where
   contents := fun v _ out _ => AppliedProposal.init
     { cfg := v.cfgKey, proposalKey := v.propKey, proposalId := v.id, closeSlot := out.deadline, payer := v.payerKey }
 
-/-- What a weight pair takes of the reserve. -/
-@[inline] def taken (active pending activate : UInt64) : UInt64 :=
-  if activate != 0 && active < pending then pending else active
-
 open WeightApplyAcc in
 @[inline] def applyWeight (_ : UInt64) :
-    VerifiedHandlerN 2 (Fin WeightApplyAcc.count) 1 ApplyWeightView ApplyWeightOut where
+    Handler 2 (Fin WeightApplyAcc.count) 1 ApplyWeightView ApplyWeightOut where
   targets := fun i => if i = 0 then cfg else target
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (applied, { writable := true }), (payer, { signer := true, writable := true }),
@@ -97,10 +93,5 @@ open WeightApplyAcc in
     else IncentiveTarget.set
       [.activeWeight out.inForce, .pendingWeight v.value, .pendingActivateEpoch out.activate, .pendingPropId v.id]
   event := fun v slot out => ⟨12, v.id, slot, out.activate, 0⟩
-
-def applyWeightCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry weightMark applyWeight Err.invalidAccountData input)
-
-def applyWeightEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 6 applyWeightCreate refused input
 
 end Percolator.Incentives

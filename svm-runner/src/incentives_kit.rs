@@ -6,9 +6,6 @@ pub(crate) const SYS: Address = Address::new_from_array([0u8; 32]);
 
 pub(crate) const CFG_SIZE: usize = 208;
 pub(crate) const TARGET_SIZE: usize = 168;
-pub(crate) const POOL_SIZE: usize = 104;
-pub(crate) const CHECKPOINT_SIZE: usize = 160;
-pub(crate) const APPLIED_SIZE: usize = 120;
 
 pub(crate) const CFG_MAGIC: u32 = 0x47434E49;
 /// The tag of a config whose first targets are not all added yet.
@@ -102,8 +99,8 @@ pub(crate) fn init_with_targets(svm: &mut LiteSVM, inc: Address, payer: &Keypair
 /// Op 1.
 pub(crate) fn ix_open_pool(inc: Address, cfg: Address, target: Address, payer: Address, epoch: u64) -> Instruction {
     Instruction::new_with_bytes(inc, &words(1, &[epoch]), vec![
-        AccountMeta::new_readonly(cfg, false),
-        AccountMeta::new_readonly(target, false),
+        AccountMeta::new(cfg, false),
+        AccountMeta::new(target, false),
         AccountMeta::new(pool_of(inc, target, epoch), false),
         AccountMeta::new(payer, true),
         AccountMeta::new_readonly(SYS, false),

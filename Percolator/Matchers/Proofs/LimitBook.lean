@@ -2,7 +2,8 @@ import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslEvent
 import LeanSVM.Verify.TypedRecord
 import Percolator.Matchers.Audit.LimitBook
-import Percolator.LimitBook.RecordLemmas
+import Percolator.LimitBook.Proofs.RecordLemmas
+import Percolator.Matchers.Proofs.Declared
 
 /-! # Proofs of the Limit order book's promises: ops 0, 3 and 4 -/
 set_option autoImplicit false
@@ -10,6 +11,7 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.DslBranch LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook
+open Percolator.Declared
 
 theorem orderAt_toNat (i : UInt64) (h : i < 8) : (orderAt i).toNat = 256 + 80 * i.toNat := by
   have : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp h
@@ -62,10 +64,6 @@ theorem partner_eval {l : Nat} (slot : UInt64) (x : Inputs (Fin 2)) :
       · rfl
     · rfl
   · rfl
-
-theorem bind_bounded {ι : Type} {l : Nat} {α β : Type} (q : Query ι l α) (f : α → Query ι l β) (x : Inputs ι)
-    (first : q.bounded x) (rest : ∀ v, q.eval x = .ok v → (f v).bounded x) : (q >>= f).bounded x :=
-  ⟨first, rest⟩
 
 theorem branch_bounded {ι : Type} {l : Nat} {α : Type} (c : Bool) (a b : Query ι l α) (x : Inputs ι)
     (yes : c = true → a.bounded x) (no : c = false → b.bounded x) : (Query.branch c a b).bounded x := by
@@ -161,8 +159,8 @@ theorem cancelAll_safe : cancelAllHandler.toUpdateN.Safe := by
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
     (fun _ => List.Mem.tail _ (List.Mem.head _)) (fun _ => rfl) (fun _ => rfl)
     (fun x a slot b long sat apart read computed _ => ?_)
-  change Contract.Fits 896 (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words
-  have every : ∀ f ∈ (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words,
+  change Contract.Fits 896 (Writes.putZeroWords 256 80 Writes.nil).words
+  have every : ∀ f ∈ (Writes.putZeroWords 256 80 Writes.nil).words,
       f.1.toNat + 8 ≤ 896 := by decide
   exact every
 
@@ -200,32 +198,6 @@ theorem cancelAll_bounded : cancelAllHandler.toUpdateN.Bounded := by
     exact ⟨trivial, Head.fits_q.owner size (show 256 ≤ (896 : UInt64).toNat by decide)⟩
 
 /-! ### What the written words leave in the account -/
-
-theorem apply_data (fs : Contract.Words) (db : AccountDb) (k : Pubkey) (a : ChainAcct) (h : db k = a) :
-    ((Contract.words k fs).apply db k).data = DslLifecycle.applyWordsBytes a.data fs := by
-  induction fs generalizing db a with
-  | nil => exact congrArg ChainAcct.data h
-  | cons w rest ih =>
-    obtain ⟨off, v⟩ := w
-    refine (ih _ { a with data := patch a.data off.toNat (u64ToLeBytes v) } ?_).trans rfl
-    simp [Contract.apply, h]
-
-theorem afterWrites_data (a : ChainAcct) (fs : Contract.Words) :
-    afterWrites a fs = DslLifecycle.applyWordsBytes a.data fs :=
-  apply_data fs _ _ a rfl
-
-/-- A successful call brought the data that the handler asks for. -/
-theorem long_of_ok {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} {len : UInt64} {α β : Type}
-    (d : Attempt entryPoint op n) (h : UInt64 → Handler k (Fin n) len α β) {rows : CheckedDispatch.OpcodeRows}
-    {bad dupErr tooMany : UInt64} (table : entryPoint = CheckedDispatch.dispatchRows rows bad)
-    (member : (op, CheckedDispatch.exactly n (Handler.entry h getClockSlot dupErr) tooMany) ∈ rows)
-    (safe : (h d.c.slot).toUpdateN.Safe) (bound : (h d.c.slot).toUpdateN.Bounded) (ok : d.ok)
-    (fits : n < 2 ^ 64) (unique : (rows.map Prod.fst).Nodup) : len.toNat ≤ d.ix.size := by
-  have ran := d.row table member ok unique
-  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran fits
-  obtain ⟨st, post, same, stack, now, -, none, -, -, -, -, -, -, run, -, -⟩ := ran
-  obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from h safe bound d.fits same stack now none run fits
-  exact long
 
 /-! ### Stores into one order, seen from every other part of the book -/
 
@@ -578,7 +550,7 @@ theorem cancel_works (d : Audit.Cancel) (al : d.Allowed) : d.ok := by
   exact ⟨own.symm, small, rfl⟩
 
 theorem cancelAll_words :
-    (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words = clears allSlots := by
+    (Writes.putZeroWords 256 80 Writes.nil).words = clears allSlots := by
   decide
 
 theorem cancelAll_both (d : Audit.CancelAll) (ok : d.ok) :
@@ -637,7 +609,7 @@ theorem init_row : ((0 : UInt8), CheckedDispatch.exactly 4
 /-- The words `InitBook` stores, in order: the quotes, the orders, the head. -/
 theorem init_words (r : Pubkey × Pubkey × Pubkey) (slot : UInt64) (i : Fin 1) :
     (initHandler.fields i r slot r).words =
-      zeroList 16 16 0 ++ (zeroList 256 80 0 ++ (Head.init
+      Writes.zeroWordList 16 16 [] ++ (Writes.zeroWordList 256 80 [] ++ (Head.init
         { status := 0, seq := 0, owner := r.1, percolatorProg := r.2.1, dex := r.2.2, unused1 := 0,
           unused2 := 0 }).words) := rfl
 
@@ -653,9 +625,9 @@ theorem init_safe : initHandler.toUpdateN.Safe := by
   rw [init_words]
   intro f member
   rcases List.mem_append.mp member with m | member
-  · exact (show ∀ f ∈ zeroList 16 16 0, f.1.toNat + 8 ≤ 896 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 16 16 [], f.1.toNat + 8 ≤ 896 by decide) f m
   rcases List.mem_append.mp member with m | m
-  · exact (show ∀ f ∈ zeroList 256 80 0, f.1.toNat + 8 ≤ 896 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 256 80 [], f.1.toNat + 8 ≤ 896 by decide) f m
   · simp [Head.init, Head.set, Head.Put.writes, LeanSVM.Writes.put, LeanSVM.Writes.nil] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       simp
@@ -666,22 +638,22 @@ theorem init_bounded : initHandler.toUpdateN.Bounded := by
     rcases listed with rfl | rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 896 by decide⟩
     · exact ⟨trivial, trivial⟩
-    · exact ⟨trivial, show 0 + 4 ≤ (Percolator.DexOff.size).toNat by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ (Rec.Dex.size).toNat by decide⟩
   · exact ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩⟩
 
 /-- The words of the quotes, split at quote `j`. -/
-theorem quote_words : ∀ j < 8, zeroList 16 16 0 =
-    zeroList 16 (2 * j) 0 ++ ((Quote.setAt (16 + 16 * UInt64.ofNat j) [.price 0, .qty 0]).words ++
-      zeroList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) 0) := by decide
+theorem quote_words : ∀ j < 8, Writes.zeroWordList 16 16 [] =
+    Writes.zeroWordList 16 (2 * j) [] ++ ((Quote.setAt (16 + 16 * UInt64.ofNat j) [.price 0, .qty 0]).words ++
+      Writes.zeroWordList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) []) := by decide
 
 theorem quote_zero (data : ByteArray) (size : data.size = 896) (j : Nat) (hj : j < 8) :
-    Quote.readBytesAt (DslLifecycle.applyWordsBytes data (zeroList 16 16 0)) (16 + 16 * UInt64.ofNat j) =
+    Quote.readBytesAt (DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [])) (16 + 16 * UInt64.ofNat j) =
       Quote.readBytesAt ByteArray.empty 0 := by
   have at16 : (16 + 16 * UInt64.ofNat j).toNat = 16 + 16 * j := by
     rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat']
     simp only [UInt64.reduceToNat]
     omega
-  have after : ∀ j < 8, Miss (zeroList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) 0) (16 + 16 * j) 16 := by
+  have after : ∀ j < 8, Miss (Writes.zeroWordList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) []) (16 + 16 * j) 16 := by
     unfold TypedRecord.Miss
     decide
   rw [quote_words j hj, DslLifecycle.applyWordsBytes_append, DslLifecycle.applyWordsBytes_append,
@@ -690,7 +662,7 @@ theorem quote_zero (data : ByteArray) (size : data.size = 896) (j : Nat) (hj : j
       (by rw [DslLifecycle.applyWordsBytes_size]; omega)]
   rfl
 
-theorem order_words : zeroList 256 80 0 = clears allSlots := by decide
+theorem order_words : Writes.zeroWordList 256 80 [] = clears allSlots := by decide
 
 /-- The head's words stay below byte 256 and leave bytes 16 to 143 alone. -/
 theorem head_miss (r : Head) (j n : Nat) (away : (16 ≤ j ∧ j + n ≤ 144) ∨ 256 ≤ j) : Miss r.init.words j n := by
@@ -700,7 +672,7 @@ theorem head_miss (r : Head) (j n : Nat) (away : (16 ≤ j ∧ j + n ≤ 144) �
     simp <;> omega
 
 theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex : Pubkey) :
-    let new := DslLifecycle.applyWordsBytes data (zeroList 16 16 0 ++ (zeroList 256 80 0 ++
+    let new := DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [] ++ (Writes.zeroWordList 256 80 [] ++
       (Head.init { status := 0, seq := 0, owner := owner, percolatorProg := prog, dex := dex, unused1 := 0,
                    unused2 := 0 }).words))
     byteArrayReadU32 new 0 = Head.marker ∧
@@ -710,8 +682,8 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
   intro new
   let r : Head := { status := 0, seq := 0, owner := owner, percolatorProg := prog, dex := dex, unused1 := 0,
                     unused2 := 0 }
-  let q := DslLifecycle.applyWordsBytes data (zeroList 16 16 0)
-  let o := DslLifecycle.applyWordsBytes q (zeroList 256 80 0)
+  let q := DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [])
+  let o := DslLifecycle.applyWordsBytes q (Writes.zeroWordList 256 80 [])
   have eq : new = DslLifecycle.applyWordsBytes o r.init.words := by
     simp only [new, o, q, r, DslLifecycle.applyWordsBytes_append]
   have qsize : q.size = 896 := by simp only [q, DslLifecycle.applyWordsBytes_size, size]
@@ -739,7 +711,7 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
       rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat']
       simp only [UInt64.reduceToNat]
       omega
-    have low : ∀ f ∈ zeroList 256 80 0, 256 ≤ f.1.toNat := by decide
+    have low : ∀ f ∈ Writes.zeroWordList 256 80 [], 256 ≤ f.1.toNat := by decide
     change Quote.readBytesAt new (16 + 16 * UInt64.ofNat j) = _
     rw [eq, Quote.readBytesAt_outside _ _ _ (by rw [at16]; omega)
         (head_miss r _ _ (Or.inl (by rw [at16]; omega))),
@@ -750,12 +722,12 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
 /-- The check of the DEX account, in the words of the promise. -/
 theorem dex_sat (d : Audit.Init) :
     dexSpec.Sat d.inputs (3 : Fin 4) ↔
-      IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Percolator.DexOff.size Percolator.MAGIC_DEX := by
+      IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Rec.Dex.size Rec.Dex.marker := by
   have small : (d.c.acctOrEmpty (d.key 3)).data.size < 2 ^ 64 := by
     have := d.fits.2.1 (d.metas[3]'(Nat.lt_of_lt_of_le (by decide) d.enough)) (List.getElem_mem _)
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
-  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size = Percolator.DexOff.size ↔
-      (d.c.acctOrEmpty (d.key 3)).data.size = Percolator.DexOff.size.toNat := by
+  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size = Rec.Dex.size ↔
+      (d.c.acctOrEmpty (d.key 3)).data.size = Rec.Dex.size.toNat := by
     constructor
     · intro e
       rw [← e, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
@@ -770,7 +742,7 @@ theorem dex_sat (d : Audit.Init) :
       fun m e => ?_⟩
     · cases w
     · cases f
-    · change Percolator.DexOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size
+    · change Rec.Dex.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size
       rw [sized.mpr len]
       exact UInt64.le_refl _
     · cases e
@@ -783,7 +755,7 @@ theorem init_specs (d : Audit.Init) :
     (∀ p ∈ initHandler.specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧ d.key 0 ∈ d.sg ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize 0) ∧ d.key 1 ∈ d.sg ∧
-        IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Percolator.DexOff.size Percolator.MAGIC_DEX := by
+        IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Rec.Dex.size Rec.Dex.marker := by
   have zero : freshSpec.Sat d.inputs (0 : Fin 4) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ d.key 0 ∈ d.sg ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize 0 := by
@@ -871,19 +843,19 @@ def seenOf (x : Inputs (Fin 2)) : Seen :=
   let base := orderAt (byteArrayRead x.ix 1).toUInt64
   { base := base, buys := byteArrayRead (x.acct 0).data (base + 2).toNat,
     trigger := byteArrayReadU64 (x.acct 0).data (base + 24).toNat,
-    mark := byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat,
-    priced := byteArrayReadU64 (x.acct 1).data MktOff.lastOracleSlot.toNat,
-    stale := byteArrayReadU64 (x.acct 1).data MktOff.maxStaleness.toNat }
+    mark := byteArrayReadU64 (x.acct 1).data Rec.Market.markPriceOff.toNat,
+    priced := byteArrayReadU64 (x.acct 1).data Rec.Market.lastOracleSlotOff.toNat,
+    stale := byteArrayReadU64 (x.acct 1).data Rec.Market.maxStalenessOff.toNat }
 
 /-- The checks of the crank's read. -/
 def Crankable (x : Inputs (Fin 2)) : Prop :=
   let slot := (byteArrayRead x.ix 1).toUInt64
   let base := orderAt slot
   (x.acct 1).lamports ≠ 0 ∧ (x.acct 1).owner = byteArrayReadPubkey (x.acct 0).data 176 ∧
-  byteArrayReadPubkey (x.acct 1).data MktOff.dex.toNat = byteArrayReadPubkey (x.acct 0).data 208 ∧
-  byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE ∧ slot < 8 ∧
+  byteArrayReadPubkey (x.acct 1).data Rec.Market.dexOff.toNat = byteArrayReadPubkey (x.acct 0).data 208 ∧
+  byteArrayRead (x.acct 1).data Rec.Market.statusOff.toNat = STATUS_ACTIVE ∧ slot < 8 ∧
   (byteArrayRead (x.acct 0).data base.toNat ≠ 0 ∧ byteArrayRead (x.acct 0).data (base + 1).toNat = TRAILING) ∧
-  byteArrayReadU64 (x.acct 0).data (base + 8).toNat = byteArrayReadU64 (x.acct 1).data MktOff.marketId.toNat ∧
+  byteArrayReadU64 (x.acct 0).data (base + 8).toNat = byteArrayReadU64 (x.acct 1).data Rec.Market.marketIdOff.toNat ∧
   byteArrayRead (x.acct 0).data (base + 3).toNat &&& FIRED = 0
 
 theorem crank_read {x : Inputs (Fin 2)} {v : Seen} (h : crankHandler.read.eval x = .ok v) :
@@ -945,10 +917,10 @@ theorem crank_bounded : crankHandler.toUpdateN.Bounded := by
   · simp only [crankHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 896 by decide⟩
-    · exact ⟨trivial, show MktOff.magic.toNat + 4 ≤ MktOff.size.toNat by decide⟩
+    · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ Rec.Market.size.toNat by decide⟩
   · have size : UInt64.ofNat (x.acct 0).data.size = 896 :=
       (sat _ (List.Mem.head _)).exactSize 896 rfl
-    have msize : UInt64.ofNat (x.acct 1).data.size = MktOff.size :=
+    have msize : UInt64.ofNat (x.acct 1).data.size = Rec.Market.size :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize _ rfl
     unfold crankHandler
     dsimp only
@@ -1007,39 +979,39 @@ theorem crank_effect (data : ByteArray) (size : data.size = 896) (slot : UInt64)
 /-- The check of the market account, in the words of the promise. -/
 theorem market_sat (d : Audit.Crank) :
     marketSpec.Sat d.inputs (1 : Fin 2) ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat ∧
-        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Percolator.MAGIC_MARKET := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Market.marker := by
   have small : (d.c.acctOrEmpty (d.key 1)).data.size < 2 ^ 64 := by
     have := d.fits.2.1 (d.metas[1]'(Nat.lt_of_lt_of_le (by decide) d.enough)) (List.getElem_mem _)
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
-  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat := by
+  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size ↔
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat := by
     constructor
     · intro e
       rw [← e, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
     · intro e
       rw [e, UInt64.ofNat_toNat]
-  have at0 : Percolator.MktOff.magic.toNat = 0 := by decide
+  have at0 : (0 : UInt64).toNat = 0 := by decide
   constructor
   · intro s
-    have tagged := s.tag Percolator.MktOff.magic Percolator.MAGIC_MARKET rfl
+    have tagged := s.tag 0 Rec.Market.marker rfl
     rw [at0] at tagged
-    exact ⟨sized.mp (s.exactSize Percolator.MktOff.size rfl), tagged⟩
+    exact ⟨sized.mp (s.exactSize Rec.Market.size rfl), tagged⟩
   · rintro ⟨len, tagged⟩
     refine ⟨fun w => ?_, fun f => ?_, trivial, fun _ => ?_, fun off v e => ?_, fun off v e => ?_, fun need => ?_,
       fun m e => ?_⟩
     · cases w
     · cases f
-    · change Percolator.MktOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
+    · change Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
       rw [sized.mpr len]
       exact UInt64.le_refl _
     · cases e
-    · have e : (Percolator.MktOff.magic, Percolator.MAGIC_MARKET) = (off, v) := Option.some.inj e
+    · have e : ((0 : UInt64), Rec.Market.marker) = (off, v) := Option.some.inj e
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
       rw [at0]
       exact tagged
     · exact absurd need (by decide)
-    · have e : Percolator.MktOff.size = m := Option.some.inj e
+    · have e : Rec.Market.size = m := Option.some.inj e
       subst e
       exact sized.mpr len
 
@@ -1047,8 +1019,8 @@ theorem crank_specs (d : Audit.Crank) :
     (∀ p ∈ crankHandler.specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker) ∧
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat ∧
-        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Percolator.MAGIC_MARKET := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Market.marker := by
   have two : bookSpec.Sat d.inputs (0 : Fin 2) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker := by
     refine (d.sat_record 0 bookSpec rfl rfl rfl rfl (UInt64.le_refl _)).trans
@@ -1144,7 +1116,7 @@ theorem crank_exactly : Audit.Crank.ExactlyThisManyAccounts :=
 
 def askOf (x : Inputs (Fin 2)) : Ask :=
   { slot := (byteArrayRead x.ix 1).toUInt64, kind := byteArrayRead x.ix 2,
-    buys := if byteArrayRead x.ix 3 ≠ 0 then 1 else 0, flags := byteArrayRead x.ix 4 &&& 31,
+    buys := if byteArrayRead x.ix 3 ≠ 0 then 1 else 0, flags := byteArrayRead x.ix 4 &&& 15,
     link := byteArrayRead x.ix 5, slot8 := byteArrayRead x.ix 1, market := byteArrayReadU64 x.ix 6,
     limit := byteArrayReadU64 x.ix 14, trigger := byteArrayReadU64 x.ix 22, qty := byteArrayReadU64 x.ix 30,
     expiry := byteArrayReadU64 x.ix 38, param := byteArrayReadU64 x.ix 46 }

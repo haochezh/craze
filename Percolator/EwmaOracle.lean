@@ -1,61 +1,52 @@
-/-
-  Percolator.EwmaOracle
-  Zero-Key Standalone Feed-Agnostic EWMA & Terminal-Resolution Oracle (`ewma_oracle.so`)
-  for `percolator-lean` v2.
+import LeanSVM.Verify.DispatchRows
+import Percolator.Oracle.Impl.Ewma
+import Percolator.Oracle.Impl.EwmaInit
 
-  Zero core ABI changes (`Percolator.Program` and `Percolator.OracleAdapter` are 100% untouched!).
-  Zero persistent admin/owner/pause/upgrade keys from birth.
-  Feed-agnostic: supports all standard feed kinds pinned at birth via `feedKind` / `settleFeedKind`
-  (`0 = Custom`, `1 = Pyth PriceUpdateV2`, `2 = Chainlink OCR2`, `3 = Switchboard 128b`).
+/-!
+# The EWMA oracle, as compiled
 
-  Two birth-immutable modes (`EwoOff.mode`):
-    - `MODE_AFTER_HOURS (0)`:
-        * Live birth-pinned feed drives `markPrice` whenever fresh & within `maxConfBps`.
-        * Whenever the live feed is stale or wide-conf (after-hours / weekend / outage),
-          the EV≤0 `Market.premiumEwma` EWMA seamlessly takes over:
-          `Δmark = floor(floor(curMark * premClamped / 10^6) * min(dt, decaySlots) / markHorizonSlots)`
-          clamped inside `maxAllowed`, and hands back smoothly when the live feed resumes.
-        * Never terminates (`Op 2 TriggerSettle` unconditionally fails `EErr.notTerminalMode`).
-    - `MODE_TERMINAL (1)`:
-        * Same EV≤0 `premiumEwma` EWMA runs in `STATE_LIVE (0)` (tracking live feed when fresh &
-          tight-conf, or pure EWMA pre-settlement when the live feed is stale / not yet live).
-        * Once `curSlot >= expirySlot` AND the birth-pinned terminating feed (`Pyth`, `Chainlink`,
-          `Switchboard`, or `Custom`) publishes a fresh, tight-conf final price inside
-          `[minSettlePrice, maxSettlePrice]`, permissionless `Op 2 TriggerSettle` irreversibly
-          latches `settledPrice` (`STATE_LIVE → STATE_SETTLING`, or directly `STATE_TERMINATED`
-          if `curMark == settledPrice`).
-        * In `STATE_SETTLING (1)`, `Op 1 Crank` ignores both live feed and `premiumEwma`, steps
-          `curMark` monotonically toward `settledPrice` within `maxAllowed` (guaranteed ≥ 1 since
-          a market with a price has `curMark ≥ BPS_DEN` & `rawMaxMove ≥ 2`), CPIs `UpdateOracle`, and transitions irreversibly
-          to `STATE_TERMINATED (2)` once `nextMark == settledPrice`.
-        * In `STATE_TERMINATED (2)`, `Op 1 Crank` and `Op 2 TriggerSettle` unconditionally fail
-          (`EErr.terminated`), emitting ZERO further `UpdateOracle` CPIs so Percolator's permissionless
-          `StartWindDown → ForceClosePair → ResolveMarket` settles all positions at `settledPrice`
-          after `mkt.maxStaleness + 1` slots.
-
-  Implementation: the three opcode handlers, layout and constants are in
-  `Percolator.Oracle.Impl.EwmaDsl` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
+Each entry is `Handler.entryPda`, `Handler.entry` or `Handler.entryTimed` of a handler in `Oracle/Impl`: `init_eq` in
+`Oracles/Proofs/EwmaInit.lean`, and the cranks in `Proofs/ChecksInsideEwmaOracle.lean`.
 -/
-import Percolator.Oracle.Impl.EwmaDsl
-import Percolator.Oracle.Impl.EwmaInitDsl
+set_option autoImplicit false
 
 namespace Percolator.EwmaOracle
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
+open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslPdaQuery LeanSVM.Verify.DslBoundCpiExt
 
-open LeanSVM
-open LeanSVM.Input
-open Percolator
+def initOracle (input : Ptr) : SolanaM Unit :=
+  CheckedDispatch.exactly 5 (fun input => do
+    unroll_entry (Handler.entryPda authority init (input := input))) (input := input)
 
-def init (input : Ptr) : SolanaM Unit := do
+def crankCustom (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank customRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankChainlink (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank chainlinkRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankSwitchboard (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank switchboardRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankPyth (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write, keyPtrExt] (Handler.entryTimed
+    (fun now => crank (pythRead now.unixTime) now.slot) Handler.getClockNow PErr.aliasedAccounts input)
+
+/-- Op 1 (`Crank`, permissionless). Instruction: `[1, kind]`. -/
+@[inline] def handleCrank (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 2) Err.invalidInstructionData
   let kind ← loadU8 ix.ptr 1
-  unroll_entry [LeanSVM.Verify.CheckedDispatch.selectOp] (LeanSVM.Verify.CheckedDispatch.selectOp
-    [((0 : UInt8), initOraclePlain), (1, initOracleSettle)] Err.invalidInstructionData kind input)
+  unroll_entry [CheckedDispatch.selectOp] (CheckedDispatch.selectOp
+    [(FEED_CUSTOM, crankCustom), (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
+     (FEED_SWITCHBOARD, crankSwitchboard)] OErr.badFeedFormat kind input)
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
     (LeanSVM.Verify.CheckedDispatch.dispatchRows
-      [(0, init), (1, handleCrank), (2, handleTriggerSettle)]
+      [(0, initOracle), (1, handleCrank)]
       PErr.invalidInstruction input)
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

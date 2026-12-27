@@ -21,14 +21,14 @@ def withKind (a : ChainAcct) (kind : UInt8) : ChainAcct :=
 /-- A market with this insurance, this much of it lent out, and 5,000 in the buffer. -/
 def market (cash lent : UInt64) : ChainAcct :=
   let a := mkInsMktAcct insMktId cash lent
-  { a with data := patchBytes a.data MktOff.buffer.toNat (u64ToLeBytes 5_000) }
+  { a with data := patchBytes a.data Percolator.Rec.Market.bufferOff.toNat (u64ToLeBytes 5_000) }
 
 /-- The markets of the examples: 10,000 with 2,000 more lent out, gone, empty, all lent out. -/
 def markets : List (List ChainAcct) := [[market 10_000 2_000], [], [market 0 0], [market 0 2_000]]
 
 /-- A receipt with 1,000 of the pool's 2,000 shares, at slot 50. -/
 def held (kind : UInt8) (i : Fin 4) : Chain := mkInsChain 50
-  ([withKind (mkInsPoolAcct 2_000 100 insMktId) kind, mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10,
+  ([withKind (mkInsPoolAcct 2_000 100 insMktId) kind, mkInsReceiptAcct insOwnerKey 1_000 0 0 0 10,
     mkSysAcct insOwnerKey 500_000] ++ markets[i])
 
 def metas : List TxAccMeta := [⟨insPoolKey, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨insMktKey, false⟩]
@@ -98,6 +98,7 @@ theorem lent_requested : (request false 3 1_000).ok := by
     by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
+/-- All insurance is lent out: the shares can be requested, and not forfeited. -/
 theorem lent_not_forfeited : ¬ (forfeit 3).ok := by
   refine (ForfeitPromises.request_or_forfeit (forfeit 3) (request false 3 1_000) rfl (well_formed 3)
     ((RequestPromises.only_and_always.2 _).mp lent_requested).1 ?_ ?_ ?_ ?_ ?_ ?_).mp lent_requested
@@ -112,8 +113,7 @@ theorem forfeit_promises : Forfeit.Promises :=
     ForfeitPromises.nothing_else,
     ⟨⟨_, gone, by decide +kernel⟩, _, empty, by
       unfold IsMarketOf
-      decide +kernel⟩, ForfeitPromises.request_or_forfeit,
-    forfeit 3, request false 3 1_000, rfl, by decide +kernel, lent_requested, lent_not_forfeited⟩
+      decide +kernel⟩⟩
 
 end Percolator.Insurance.Proofs.ExitExamples
 

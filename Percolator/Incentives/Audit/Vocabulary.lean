@@ -4,7 +4,7 @@ import LeanSVM.Verify.PromiseWords
 import LeanSVM.Verify.PromiseCreate
 import LeanSVM.Verify.TokenWords
 import Percolator.Incentives.Records
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 
 /-!
 # Percolator.Incentives.Audit.Vocabulary
@@ -66,7 +66,7 @@ def ReceiptFits (cfg : AttemptAccount IncentiveConfig) (target : AttemptAccount 
   let t := target.before
   IsRecord cfg.old pid IncentiveConfig.size CONFIG ∧ IsRecord target.old pid IncentiveTarget.size TARGET ∧
   t.cfg = cfg.key ∧ t.targetKind.toNat ≤ 2 ∧ receiptOwner = t.receiptProgram ∧ receiptLamports ≠ 0 ∧
-  receiptData.size = (if t.targetKind = 0 then 152 else 136) ∧
+  receiptData.size = (if t.targetKind = 0 then 152 else 128) ∧
   byteArrayReadU32 receiptData 0 = (if t.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
   (receiptOf t.targetKind receiptData).target = t.targetKey ∧
   signer = (receiptOf t.targetKind receiptData).owner
@@ -85,6 +85,13 @@ def seedMarker : UInt32 := 0x61636E69
 /-- The last slot at which a passed proposal can be applied is the one before this. -/
 def applyDeadline (c : IncentiveConfig) (p : GovProposal) : Nat :=
   p.votingEndSlot.toNat + (c.activationDelayEpochs.toNat + 2) * c.epochLenSlots.toNat
+
+/-- A passed proposal of this distributor's governance, not expired. -/
+def Passed (cfg : AttemptAccount IncentiveConfig) (prop : AttemptAccount GovProposal) (slot : UInt64) : Prop :=
+  let c := cfg.before
+  let p := prop.before
+  prop.old.owner = c.govProgram ∧ prop.old.data.size = GovProposal.size.toNat ∧ prop.old.lamports ≠ 0 ∧
+  p.magic = PROPOSAL ∧ p.realm = c.govRealm ∧ p.passed = PASSED ∧ slot.toNat < applyDeadline c p
 
 /-- The seed of the mint authority, "incm". -/
 def seedMint : UInt32 := 0x6D636E69

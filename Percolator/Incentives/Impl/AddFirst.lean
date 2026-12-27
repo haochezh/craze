@@ -1,7 +1,6 @@
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.DispatchRows
 import Percolator.Incentives.Impl.Errors
 
 /-!
@@ -57,7 +56,7 @@ structure FirstOut where
     tag := some (0, 0x42434E49) }
 
 open FirstAcc in
-@[inline] def addFirst (_ : UInt64) : VerifiedHandlerN 1 (Fin FirstAcc.count) 43 FirstView FirstOut where
+@[inline] def addFirst (_ : UInt64) : Handler 1 (Fin FirstAcc.count) 43 FirstView FirstOut where
   targets := fun _ => cfg
   specs := [(cfg, buildingSpec), (target, { writable := true }), (payer, { signer := true, writable := true })]
   errAlias := Err.invalidAccountData
@@ -81,10 +80,5 @@ open FirstAcc in
   fields := fun _ _ _ out =>
     (IncentiveConfig.set [.targetCount out.count, .genesisSlot out.genesis, .weightReserve out.reserve]).put 0 out.word
   event := fun v slot out => ⟨5, out.count, slot, v.weight, 0⟩
-
-def addFirstCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry firstTarget addFirst Err.invalidAccountData input)
-
-def addFirstEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 5 addFirstCreate refused input
 
 end Percolator.Incentives

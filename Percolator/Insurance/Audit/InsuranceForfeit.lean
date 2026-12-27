@@ -1,13 +1,19 @@
 import Percolator.Insurance.Audit.InsuranceRequest
 
-/-! Promises of Op 6 `Forfeit`. -/
+/-!
+# Insurance Op 6 `Forfeit`
+
+You give up shares that are worth nothing. In a pool with a waiting time, shares can be requested exactly when they
+cannot be forfeited, so also while all insurance is lent out (`request_or_forfeit` in `Proofs/ForfeitPromises.lean`).
+That nobody is stuck is sentence 6 of `InsuranceWithdraw`.
+-/
 
 namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
 open Percolator.InsuranceModule.Rec (Pool Receipt)
 
 svm_call Forfeit accounts InsuranceModule.Forfeit entry InsuranceModule.dispatch opcode 6
-  records pool : Pool, receipt : Receipt, mkt : Core.Rec.Market
+  records pool : Pool, receipt : Receipt, mkt : Percolator.Rec.Market
 
 namespace Forfeit
 variable (d : Forfeit)
@@ -31,15 +37,17 @@ def Allowed : Prop :=
   d.WellFormed ∧ 0 < d.receipt.before.shares ∧ d.receipt.before.shares ≤ d.pool.before.totalShares ∧ d.worth = 0
 end Forfeit
 
-/-- 1. A Forfeit succeeds exactly when it is allowed. So a market that is gone never locks a receipt. -/
+/-- 1. A Forfeit succeeds exactly when it is allowed. So a market that is gone, or was created anew, also on another
+    DEX, never locks a receipt: it is worth 0 to the old shares, the owner forfeits them, `CloseReceipt` then pays the
+    receipt's SOL back to the owner. (`Withdraw` refuses such a market.) -/
 def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧ ∀ d : Forfeit, d.ok ↔ d.Allowed
 
 /-- 2. All shares of the receipt are gone, and so is an open request. The receipt can be closed. Nothing is paid.
-    Explanation, not proved: in a live market you lose less than one unit for all your shares together. If you were the
-    last holder, up to 1,000 units of rounding dust can stay with the 1,000 locked first shares. -/
+    In a live market you lose less than one unit for all your shares together, and what stays in the pool is at most
+    one unit for each share that is left. So if only the 1,000 locked first shares are left, at most 1,000 units stay
+    with them (`little_is_lost` in `Proofs/ForfeitPromises.lean`). -/
 def Forfeit.ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receipt.after = { d.receipt.before with
-  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawRequestSlot := 0, withdrawUnlockSlot := 0
-  exitCapPayout := 0 }
+  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0 }
 
 /-- 3. The pool has exactly these shares fewer, and nothing else in it changes. So nobody else's part gets smaller. -/
 def Forfeit.PoolHasFewer : Prop := ∀ d : Forfeit, d.ok →
@@ -54,27 +62,9 @@ def Forfeit.NothingElse : Prop := ∀ d : Forfeit, d.ok →
   d.calls = []
 
 /-- 5. There are examples that work: with a market that is gone, and with a market that has no insurance left. -/
-def Forfeit.Works : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
+def Forfeit.SomeCallSucceeds : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
   ∃ d : Forfeit, d.ok ∧ IsMarketOf d.pool.before d.mkt
 
-/-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
-def Forfeit.SameAs (f : Forfeit) (r : Request) : Prop :=
-  (r.c, r.pid, r.pool.key, r.receipt.key, r.owner.key, r.mkt.key) =
-    (f.c, f.pid, f.pool.key, f.receipt.key, f.owner.key, f.mkt.key)
-
-/-- 6. Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request
-    them, or forfeit them. So nobody is stuck, and nobody can give up shares that a request would accept.
-    `f` and `r` are two well formed attempts. No request is open: whoever has one can withdraw it later or cancel it. A
-    pool without a waiting time has no requests, there `Withdraw` takes this place. -/
-def Forfeit.RequestOrForfeit : Prop := ∀ (f : Forfeit) (r : Request), f.SameAs r → f.WellFormed → r.WellFormed →
-  r.amount = r.receipt.before.shares → 0 < r.amount → r.amount ≤ r.pool.before.totalShares →
-  r.receipt.before.pendingWithdrawShares = 0 → r.pool.before.withdrawDelaySlots ≠ 0 →
-  r.c.slot.toNat + r.pool.before.withdrawDelaySlots.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok)
-
-/-- 7. An example of 6: all insurance is lent out at the moment. The shares can be requested, and not forfeited. -/
-def Forfeit.LentIsNotLost : Prop :=
-  ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.mkt.before.insurance = 0 ∧ r.ok ∧ ¬ f.ok
-
 def Forfeit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ Works ∧ RequestOrForfeit ∧ LentIsNotLost
+  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

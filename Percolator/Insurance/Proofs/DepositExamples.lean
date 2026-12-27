@@ -6,8 +6,7 @@ import Percolator.Insurance.Proofs.DepositPromises
 /-!
 # Percolator.Insurance.Proofs.DepositExamples
 
-Op 1 `Deposit`: a deposit into an insurance pool and a first one into a buffer pool. With them every promise of
-`Audit/InsuranceDeposit.lean` is proved.
+Op 1 `Deposit`: a deposit into an insurance pool and a first one into a buffer pool, with a stand-in for Core.
 -/
 set_option autoImplicit false
 
@@ -16,7 +15,6 @@ namespace Percolator.Insurance.Proofs.DepositExamples
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit LeanSVM.Verify.CallRecordTest
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec
 open Percolator.Insurance.Abi Percolator.Insurance.Audit
-open Percolator.Core.Rec (Market)
 
 def poolKey : Pubkey := ⟨51, 52, 53, 54⟩
 def source : Pubkey := ⟨41, 42, 43, 44⟩
@@ -39,10 +37,12 @@ def receiptAccount (first : Bool) : ChainAcct :=
 
 /-- An active market with 10,000 of each kind of money. -/
 def marketAccount : ChainAcct :=
-  ⟨insMktKey, insCoreProgKey, 1_000_000, patchFieldList Market.size.toNat
-    [(0, u32ToLeBytes Market.marker), (Market.statusOff.toNat, [STATUS_ACTIVE]),
-     (Market.dexOff.toNat, pubkeyToBytes insDexKey), (Market.marketIdOff.toNat, u64ToLeBytes insMktId),
-     (Market.insuranceOff.toNat, u64ToLeBytes 10_000), (Market.bufferOff.toNat, u64ToLeBytes 10_000)], false⟩
+  ⟨insMktKey, insCoreProgKey, 1_000_000, patchFieldList Percolator.Rec.Market.size.toNat
+    [(0, u32ToLeBytes Percolator.Rec.Market.marker), (Percolator.Rec.Market.statusOff.toNat, [STATUS_ACTIVE]),
+     (Percolator.Rec.Market.dexOff.toNat, pubkeyToBytes insDexKey), (Percolator.Rec.Market.marketIdOff.toNat,
+         u64ToLeBytes insMktId),
+     (Percolator.Rec.Market.insuranceOff.toNat, u64ToLeBytes 10_000), (Percolator.Rec.Market.bufferOff.toNat,
+         u64ToLeBytes 10_000)], false⟩
 
 def accounts (first : Bool) : List ChainAcct :=
   [poolAccount first, receiptAccount first, mkSysAcct insOwnerKey 500_000, mkInsDexAcct, marketAccount,
@@ -93,7 +93,7 @@ theorem allowed (first : Bool) : (attempt first).Allowed := by
     intro used
     exact ⟨⟨rfl, by decide +kernel, by decide +kernel, .head _, by decide +kernel, used, by decide +kernel,
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, by decide +kernel⟩
+      by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- A program that takes every call and changes nothing accepts, whatever accounts it gets. -/
 theorem takes {program : Pubkey} (notToken : program ≠ splTokenProgId) (notSystem : program ≠ systemProgId)
@@ -125,7 +125,7 @@ theorem takes {program : Pubkey} (notToken : program ≠ splTokenProgId) (notSys
   refine UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_of_eq size.symm) (Nat.le_trans this (by decide)))
 
 theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
-  refine ⟨?_, fun c₁ _ same =>
+  refine ⟨?_, fun c₁ ⟨_, _, same⟩ =>
     takes (show insCoreProgKey ≠ _ by decide) (show insCoreProgKey ≠ _ by decide) fun a listed => ?_⟩
   · cases first
     all_goals decide +kernel
@@ -142,14 +142,10 @@ theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
     rw [← is]
     exact small first m member
 
-theorem works : Deposit.Works :=
+theorem stand_in : (∃ d : Audit.Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
+    ∃ d : Audit.Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse :=
   ⟨⟨attempt false, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.1⟩,
    ⟨attempt true, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.2⟩⟩
-
-theorem deposit_promises : Deposit.Promises :=
-  ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more,
-    DepositPromises.receipt_has_more,
-    DepositPromises.only_rounding, DepositPromises.others, works⟩
 
 end Percolator.Insurance.Proofs.DepositExamples
 

@@ -18,21 +18,18 @@ open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslGe
 theorem claim_took (d : Claim) (h : d.ok) :
     AcceptedCall d.cpi splTokenProgId (SplMintTo.data (UInt64.ofNat (d.payout)))
       (SplMintTo.accounts d.mint.key d.dest.key d.auth.key) d.pid
-      (d.writes (claimH d.c.slot) (viewOf d)
+      (d.writes (claimH d) (viewOf d)
         ⟨UInt64.ofNat (pay (viewOf d)), UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩)
       d.c d.committed := by
   have token : d.token.key = splTokenProgId := (claim_both d h).2.1
   obtain ⟨-, ran⟩ := d.ran_with
-    (show entry = CheckedDispatch.dispatchRows (rows.set 3 (3, CheckedDispatch.exactly 8
-        (Handler.signedEntry mintAuthority claim mintTo (fun _ _ _ => true)) Err.invalidArgument))
-        Err.invalidInstructionData by rw [entry_rows]; unfold rows claimEntry; rw [signed_eq]; rfl)
-    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) h
+    entry_rows (claim_row (minter d)) h
   obtain ⟨_, v, new, _, _, _, read, computed, _, _, _, _, _, took⟩ :=
     Handler.accepted_signed (n := ClaimAcc.count) (c := d.c) (c' := d.committed) (ms := d.metas) (sg := d.sg) (ix :=
       d.ix) (pid := d.pid)
-      (calls := d.calls) (cpi := d.cpi) claim (authority := mintAuthority) (call := mintTo)
+      (calls := d.calls) (cpi := d.cpi) (claimAs (minter d)) (authority := mintAuthority) (call := mintTo)
       (when_ := fun _ _ _ => true) (dupErr := Err.invalidAccountData) (owned := rfl)
-      (unsigned := fun _ _ _ => rfl) (claim_safe d.c.slot) (claim_bounded d.c.slot) sized d.fits ran
+      (unsigned := fun _ _ _ => rfl) (claim_safe _ _) (claim_bounded _ _) sized d.fits ran
   obtain ⟨-, -, -, -, -, -, -, -, -, rfl⟩ := (reads_iff d v).mp read
   obtain ⟨-, -, -, -, -, -, rfl⟩ := (computed_iff d _ new).mp computed
   have accepted : AcceptedCall d.cpi ((Attempt.inputs d).key mintTo.progSlot)
@@ -40,7 +37,7 @@ theorem claim_took (d : Claim) (h : d.ok) :
         UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩).toBytes
       ((mintTo.entries (viewOf d) d.c.slot ⟨UInt64.ofNat (pay (viewOf d)),
         UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩).list.map fun e => ((Attempt.inputs d).key e.1, e.2))
-      d.pid (d.writes (claimH d.c.slot) (viewOf d) ⟨UInt64.ofNat (pay (viewOf d)),
+      d.pid (d.writes (claimH d) (viewOf d) ⟨UInt64.ofNat (pay (viewOf d)),
         UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩) d.c d.committed := took rfl
   have program : (Attempt.inputs d).key mintTo.progSlot = splTokenProgId := token
   have accounts : ((mintTo.entries (viewOf d) d.c.slot ⟨UInt64.ofNat (pay (viewOf d)),
@@ -55,7 +52,7 @@ theorem claim_took (d : Claim) (h : d.ok) :
 
 /-- The accounts the token program looks at are not the two that the claim writes. -/
 theorem claim_untouched (d : Claim) (ours : Ours d) {c₁ : Chain}
-    (wrote : Wrote d.c c₁ d.pid (d.writes (claimH d.c.slot) (viewOf d)
+    (wrote : Wrote d.c c₁ d.pid (d.writes (claimH d) (viewOf d)
       ⟨UInt64.ofNat (pay (viewOf d)), UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩)) :
     [d.mint.key, d.dest.key, d.auth.key].Nodup ∧
       c₁.acctOrEmpty d.mint.key = d.mint.old ∧ c₁.acctOrEmpty d.dest.key = d.dest.old := by
@@ -101,7 +98,7 @@ theorem claim_refusal (d : Claim) (not : ¬d.TokensReady) : d.after = d.c := by
   unfold Attempt.after
   split
   · rename_i post run
-    exact absurd ⟨post, run⟩ failed
+    exact absurd (d.ok_iff_result.mpr ⟨post, run⟩) failed
   · rfl
 
 theorem claim_tokens (d : Claim) (mintLive : d.mint.old.lamports ≠ 0)
@@ -129,8 +126,13 @@ theorem claim_tokens (d : Claim) (mintLive : d.mint.old.lamports ≠ 0)
 theorem claim_onlyIf : Claim.OnlyIf := fun d h =>
   (allowed_iff d).mpr ⟨(claim_both d h).1, (claim_both d h).2.1⟩
 
+theorem claim_accountCounts : Claim.AccountCounts :=
+  Attempt.exactlyOf (inner := claimSigned) (tooMany := Err.invalidArgument) fun d ok =>
+    d.row entry_rows (by simp [rows] : ((3 : UInt8), claimEntry) ∈ rows) ok
+
 theorem claim_effect : Claim.Effect := fun d h => (claim_both d h).2.2.1
-theorem claim_poolStays : Claim.PoolStays := fun d h => (claim_both d h).2.2.2.1
+theorem claim_poolStays : ∀ d : Claim, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL :=
+  fun d h => (claim_both d h).2.2.2.1
 
 theorem claim_chkMark (d : Claim) (h : d.ok) : byteArrayReadU32 d.chk.new.data 0 = CHECKPOINT :=
   (claim_both d h).2.2.2.2
@@ -143,6 +145,7 @@ theorem claim_tokenRefusal : Claim.TokenRefusal := fun d not => claim_refusal d 
 theorem claim_tokens_holds : Claim.Tokens := fun d mintLive destLive h => claim_tokens d mintLive destLive h
 
 #print axioms claim_onlyIf
+#print axioms claim_accountCounts
 #print axioms claim_effect
 #print axioms claim_works_holds
 #print axioms claim_tokenRefusal

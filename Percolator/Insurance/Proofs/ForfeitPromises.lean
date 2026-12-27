@@ -17,18 +17,15 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
-open Percolator.Insurance.Proofs.ForfeitRun (ReadOk read_iff plan_iff moneyOf Alive sat_eq receiptOf
-  poolOf forfeitEntry_eq
+open Percolator.Insurance.Proofs.ForfeitRun (ReadOk read_iff plan_iff moneyOf Alive forfeitEntry_eq
   forfeit_safe forfeit_bounded)
 
 theorem row : ((6 : UInt8), CheckedDispatch.exactly InsuranceModule.Forfeit.count
     (Handler.entry forfeit LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) ∈ rows :=
   forfeitEntry_eq ▸ .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
 
-theorem sat_add (u v : UInt64) :
-    (InsuranceModule.satAdd64 u v).toNat = min (u.toNat + v.toNat) (2 ^ 64 - 1) := by
-  rw [sat_eq]
+theorem sat_add (u v : UInt64) : (if u.toNat + v.toNat < 2 ^ 64 then u + v else 0xFFFFFFFFFFFFFFFF : UInt64).toNat =
+    min (u.toNat + v.toNat) (2 ^ 64 - 1) := by
   split
   · next fit =>
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt fit]
@@ -42,21 +39,23 @@ theorem size_small (d : Forfeit) : d.mkt.old.data.size < 2 ^ 64 := by
   exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
 
 theorem alive_iff (d : Forfeit) : Alive d.inputs ↔ IsMarketOf d.pool.before d.mkt := by
-  have long : MktOff.size ≤ UInt64.ofNat d.mkt.old.data.size ↔
-      Core.Rec.Market.size.toNat ≤ d.mkt.old.data.size := by
+  have long : Percolator.Rec.Market.size ≤ UInt64.ofNat d.mkt.old.data.size ↔
+      Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size := by
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (size_small d)]
-  exact ⟨fun ⟨⟨h1, h2⟩, h3, h4⟩ => ⟨h1, long.mp h2, h3, h4⟩, fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, long.mpr h2⟩, h3, h4⟩⟩
+  exact ⟨fun ⟨⟨h1, h2⟩, ⟨h3, h4⟩, h5⟩ => ⟨h1, long.mp h2, h3, h4, h5⟩,
+    fun ⟨h1, h2, h3, h4, h5⟩ => ⟨⟨h1, long.mpr h2⟩, ⟨h3, h4⟩, h5⟩⟩
 
 theorem money_is (d : Forfeit) (there : IsMarketOf d.pool.before d.mkt) :
     (moneyOf d.inputs).toNat = moneyBehind d.pool.before d.mkt.before := by
   unfold moneyOf moneyBehind
   rw [ite_eq_left ((alive_iff d).mpr there)]
-  change (if (d.pool.before.poolKind == 0) = true then InsuranceModule.satAdd64 d.mkt.before.insurance
-    d.mkt.before.insFronted else d.mkt.before.buffer).toNat = _
+  change (if d.pool.before.poolKind = 0 then (if d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat < 2 ^ 64
+    then d.mkt.before.insurance + d.mkt.before.insFronted else 0xFFFFFFFFFFFFFFFF)
+    else d.mkt.before.buffer : UInt64).toNat = _
   by_cases kind : d.pool.before.poolKind = 0
-  · rw [ite_eq_left (beq_iff_eq.mpr kind), ite_eq_left kind]
+  · rw [ite_eq_left kind, ite_eq_left kind]
     exact sat_add _ _
-  · rw [ite_eq_right (fun h => kind (beq_iff_eq.mp h)), ite_eq_right kind]
+  · rw [ite_eq_right kind, ite_eq_right kind]
 
 /-- What the handler calculates is the text's `worth`. -/
 theorem worth_is (d : Forfeit) :
@@ -99,19 +98,19 @@ theorem meets_iff (d : Forfeit) : (1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot
         exact Nat.sub_add_cancel held⟩⟩
 
 theorem succeeds_iff (d : Forfeit) : d.ok ↔ 1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot) :=
-  d.quiet_iff forfeit table row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl)
-    (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
+  d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _)
+    (fun _ _ _ _ => rfl) (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
 
 theorem only_and_always : Forfeit.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry forfeit LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide), fun d =>
-    (d.quiet_iff forfeit table row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (fun p listed => by
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide), fun d =>
+    (d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (fun p listed => by
       cases List.mem_singleton.mp listed
       decide)).trans (meets_iff d)⟩
 
 /-- The fields of the receipt that a Forfeit writes. -/
 def fields : List Receipt.Put :=
-  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
+  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
 
 /-- What a Forfeit did: the new data of the two accounts, and nothing else. -/
 theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,
@@ -123,7 +122,7 @@ theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,
       data := DslLifecycle.applyWordsBytes d.receipt.old.data (Receipt.set fields).words } ∧ d.calls = [] := by
   have allowed := (only_and_always.2 d).mp ok
   obtain ⟨_, _, _, _, v, total, read, plan⟩ := (meets_iff d).mpr allowed
-  obtain ⟨_, calls, wrote⟩ := d.quiet_did forfeit table row (forfeit_safe _) (forfeit_bounded _)
+  obtain ⟨_, calls, wrote⟩ := d.quiet_did forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _)
     (fun _ _ _ _ => rfl) ok
   replace wrote := wrote v total read plan
   obtain rfl := (read_iff.mp read).value
@@ -175,14 +174,48 @@ theorem nothing_else : Forfeit.NothingElse := fun d ok => by
   · rw [receipt]
     exact Receipt.set_marker _ _ (Nat.le_of_eq r.2.2.1.symm) r.2.2.2
 
-theorem money_small (p : Pool) (m : Core.Rec.Market) : moneyBehind p m < 2 ^ 64 := by
+theorem money_small (p : Pool) (m : Percolator.Rec.Market) : moneyBehind p m < 2 ^ 64 := by
   unfold moneyBehind
   have := m.buffer.toNat_lt
   split
   all_goals omega
 
-theorem request_or_forfeit : Forfeit.RequestOrForfeit := fun f r same wf wr all pos held none waits room => by
-  simp only [Forfeit.SameAs, Prod.mk.injEq] at same
+/-- In a live market all shares of the receipt together are worth less than one unit: their part of the money,
+`shares * money / total`, is below 1. The money behind the pool is at most one unit for each share that is left. It
+follows from 1 and 3. -/
+theorem little_is_lost (d : Forfeit) (ok : d.ok) (lives : IsMarketOf d.pool.before d.mkt) :
+    let money := moneyBehind d.pool.before d.mkt.before
+    d.receipt.before.shares.toNat * money < d.pool.before.totalShares.toNat ∧
+    money ≤ d.pool.after.totalShares.toNat := by
+  intro money
+  obtain ⟨_, some_, most, nothing⟩ := (only_and_always.2 d).mp ok
+  have left := (pool_has_fewer d ok).2
+  have some_ : 0 < d.receipt.before.shares.toNat := UInt64.lt_iff_toNat_lt.mp some_
+  have most : d.receipt.before.shares.toNat ≤ d.pool.before.totalShares.toNat := UInt64.le_iff_toNat_le.mp most
+  unfold Forfeit.worth at nothing
+  rw [ite_eq_left lives] at nothing
+  have less : d.receipt.before.shares.toNat * money < d.pool.before.totalShares.toNat :=
+    (Nat.div_eq_zero_iff_lt (by omega)).mp nothing
+  refine ⟨less, ?_⟩
+  obtain ⟨n, is⟩ : ∃ n, d.receipt.before.shares.toNat = n + 1 := ⟨_, (Nat.succ_pred_eq_of_pos some_).symm⟩
+  rw [is] at less left
+  by_cases none_ : money = 0
+  · omega
+  · have : n * 1 ≤ n * money := Nat.mul_le_mul_left n (Nat.pos_of_ne_zero none_)
+    rw [Nat.succ_mul] at less
+    omega
+
+/-- Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request them,
+or forfeit them. `f` and `r` are two well formed attempts by the same owner, on the same accounts, at the same moment.
+No request is open. It follows from the first sentences of `Request` and `Forfeit`. -/
+theorem request_or_forfeit : ∀ (f : Forfeit) (r : Request),
+    (r.c, r.pid, r.pool.key, r.receipt.key, r.owner.key, r.mkt.key) =
+      (f.c, f.pid, f.pool.key, f.receipt.key, f.owner.key, f.mkt.key) → f.WellFormed → r.WellFormed →
+    r.amount = r.receipt.before.shares → 0 < r.amount → r.amount ≤ r.pool.before.totalShares →
+    r.receipt.before.pendingWithdrawShares = 0 → r.pool.before.withdrawDelaySlots ≠ 0 →
+    r.c.slot.toNat + r.pool.before.withdrawDelaySlots.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok) := by
+  intro f r same wf wr all pos held none waits room
+  simp only [Prod.mk.injEq] at same
   obtain ⟨c, pid, pool, receipt, owner, mkt⟩ := same
   have poolOld : r.pool.old = f.pool.old := by
     change r.c.acctOrEmpty r.pool.key = f.c.acctOrEmpty f.pool.key
@@ -200,7 +233,7 @@ theorem request_or_forfeit : Forfeit.RequestOrForfeit := fun f r same wf wr all 
     change Receipt.readBytes r.receipt.old.data = Receipt.readBytes f.receipt.old.data
     rw [receiptOld]
   have m : r.mkt.before = f.mkt.before := by
-    change Core.Rec.Market.readBytes r.mkt.old.data = Core.Rec.Market.readBytes f.mkt.old.data
+    change Percolator.Rec.Market.readBytes r.mkt.old.data = Percolator.Rec.Market.readBytes f.mkt.old.data
     rw [mktOld]
   have market : IsMarketOf r.pool.before r.mkt ↔ IsMarketOf f.pool.before f.mkt := by
     unfold IsMarketOf

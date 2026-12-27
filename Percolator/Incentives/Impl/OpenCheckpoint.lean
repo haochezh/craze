@@ -3,7 +3,6 @@ import Percolator.Insurance.Impl.Records
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.DispatchRows
 import Percolator.Incentives.Impl.Errors
 
 /-!
@@ -58,10 +57,10 @@ structure OpenChkView where
   check (if kind == 0 then vaultOwner else otherOwner) notOwner
 
 open OpenChkAcc in
-@[inline] def openCheckpoint (_ : UInt64) : VerifiedHandlerN 0 (Fin OpenChkAcc.count) 1 OpenChkView Unit where
+@[inline] def openCheckpoint (_ : UInt64) : Handler 0 (Fin OpenChkAcc.count) 1 OpenChkView Unit where
   targets := nofun
   specs := [(cfg, IncentiveConfig.account {}), (target, IncentiveTarget.account {}), (chk, { writable := true }),
-    (receipt, { minSize := 136 }), (owner, { signer := true, writable := true })]
+    (receipt, { minSize := 128 }), (owner, { signer := true, writable := true })]
   errAlias := Err.invalidAccountData
   read := do
     check ((← ixLen) == 1) Err.invalidInstructionData
@@ -70,11 +69,5 @@ open OpenChkAcc in
   compute := fun _ _ => pure ()
   fields := nofun
   event := fun _ slot _ => ⟨13, slot, 0, 0, 0⟩
-
-def openCheckpointCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry newCheckpoint openCheckpoint Err.invalidAccountData input)
-
-def openCheckpointEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly 6 openCheckpointCreate refused input
 
 end Percolator.Incentives

@@ -47,7 +47,7 @@ structure ApplyRateOut where
     { cfg := v.cfgKey, proposalKey := v.propKey, proposalId := v.id, closeSlot := out.deadline, payer := v.payerKey }
 
 open RateApplyAcc in
-@[inline] def applyRate (_ : UInt64) : VerifiedHandlerN 1 (Fin RateApplyAcc.count) 1 ApplyRateView ApplyRateOut where
+@[inline] def applyRate (_ : UInt64) : Handler 1 (Fin RateApplyAcc.count) 1 ApplyRateView ApplyRateOut where
   targets := fun _ => cfg
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (applied, { writable := true }), (payer, { signer := true, writable := true })]
@@ -81,10 +81,5 @@ open RateApplyAcc in
     [.activeMintBps out.inForce, .pendingMintBps v.value, .pendingMintActivateEpoch out.activate,
       .pendingMintPropId v.id]
   event := fun v slot out => ⟨4, v.id, slot, out.activate, 0⟩
-
-def applyRateCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry rateMark applyRate Err.invalidAccountData input)
-
-def applyRateEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 5 applyRateCreate refused input
 
 end Percolator.Incentives

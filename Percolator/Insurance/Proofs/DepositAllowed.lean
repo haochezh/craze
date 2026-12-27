@@ -3,7 +3,7 @@ import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Proofs.Records
 import Percolator.Insurance.Audit.InsuranceDeposit
 import Percolator.Insurance.Proofs.ClosePromises
-import Percolator.Insurance.Proofs.DepositStages
+import Percolator.Insurance.Proofs.DepositRun
 
 /-!
 # Percolator.Insurance.Proofs.DepositAllowed
@@ -18,8 +18,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
-open Percolator.Core.Rec (Market)
 
 theorem row : ((1 : UInt8), CheckedDispatch.exactly InsuranceModule.Deposit.count
     (Handler.entry deposit LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) ∈ rows :=
@@ -33,7 +31,7 @@ theorem sized : Handler.WellSized depositCpi := by
       | decide
       | exact Nat.le_of_ble_eq_true rfl
 
-theorem safe (now : UInt64) : (deposit now).toUpdateN.Safe := DepositStages.deposit_safe
+theorem safe (now : UInt64) : (deposit now).toUpdateN.Safe := DepositRun.deposit_safe
 theorem bounded (now : UInt64) : (deposit now).toUpdateN.Bounded := DepositRun.deposit_bounded
 
 /-- What the handler reads. -/
@@ -57,13 +55,13 @@ theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (poolCashOff d.po
   · rw [ite_eq_right (fun h => zero (beq_iff_eq.mp h)), ite_eq_right zero]
     rfl
 
-theorem zeros {a b c d e : UInt64} : (a ||| b ||| c ||| d ||| e) = 0 ↔ a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 ∧ e = 0 := by
+theorem zeros {a b c d : UInt64} : (a ||| b ||| c ||| d) = 0 ↔ a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 := by
   simp only [UInt64.or_eq_zero_iff, and_assoc]
 
 theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval d.inputs = .ok v ↔
     d.core.key ≠ d.pid ∧ d.pool.before.percolatorProg = d.core.key ∧ d.pool.before.dex = d.dex.key ∧
       d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧
-      d.mkt.before.marketId = d.pool.before.marketId ∧
+      d.mkt.before.marketId = d.pool.before.marketId ∧ d.mkt.before.dex = d.pool.before.dex ∧
       d.mkt.before.status = STATUS_ACTIVE ∧ d.token.key = poolTokenProg ∧
       (d.pool.before.poolKind = 0 → d.mkt.before.insFronted = 0) ∧
       UInt64.ofNat d.receipt.old.data.size = Receipt.size ∧ (d.FirstUse ∨ d.InUse) ∧
@@ -85,21 +83,20 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
   change depositRead.eval d.inputs = .ok v ↔ _
   unfold depositRead
   query_ok [Pool.q.percolatorProg, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.eval_q.poolKind,
-    Pool.eval_q.marketId, Pool.eval_q.totalShares, Market.eval_q.marketId, Market.eval_q.status,
-    Market.eval_q.insFronted,
-    Receipt.q.pool,
+    Pool.eval_q.marketId, Pool.eval_q.totalShares, Percolator.Rec.Market.eval_q.marketId,
+        Percolator.Rec.Market.eval_q.status, Percolator.Rec.Market.eval_q.insFronted, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
-    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
+    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,
-    Query.size]
+    Query.size, Pool.q.dex, Percolator.Rec.Market.q.dex]
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct InsuranceModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
     query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
-      Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout, zeros]
+      Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
-      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
+      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
       and_congr Iff.rfl same)
     exact ⟨fun h => .inl ⟨first, signs.mp h.1, h.2⟩, fun h => h.elim
       (fun h => ⟨signs.mpr h.2.1, h.2.2⟩) fun h => absurd (h.1.symm.trans first) marks⟩
@@ -108,7 +105,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     query_ok [Receipt.q.pool, Receipt.q.owner]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
-      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
+      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
       and_congr Iff.rfl same)
     exact ⟨.inr, fun h => h.elim (fun h => absurd h.1 first) id⟩
 
@@ -136,6 +133,7 @@ theorem cash_eq (d : Deposit) : (view d).nav.toNat = d.cash := rfl
 /-- What the price calculation asks, and what it gives. -/
 theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.slot).eval = .ok b ↔
     0 < d.minted ∧ d.least ≤ d.minted ∧ d.newTotal < 2 ^ 64 ∧ d.receipt.before.shares.toNat + d.minted < 2 ^ 64 ∧
+    d.total / 1000 ≤ d.cash ∧
     b = ⟨UInt64.ofNat d.minted, UInt64.ofNat d.newTotal, UInt64.ofNat (d.receipt.before.shares.toNat + d.minted)⟩ := by
   have small : d.amount < 2 ^ 64 := UInt64.toNat_lt _
   have dead : DEAD_INS_SHARES.toNat = 1000 := rfl
@@ -163,6 +161,12 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
       · rw [is]
         exact room
       · rw [sum, ← t, UInt64.ofNat_toNat, ← m]
+  have ratio : decide ((view d).total / DEAD_INS_SHARES ≤ (view d).nav) = true ↔ d.total / 1000 ≤ d.cash := by
+    rw [decide_eq_true_iff, UInt64.le_iff_toNat_le, UInt64.toNat_div, dead]
+    rfl
+  have swap (A B C D R E : Prop) : (A ∧ B ∧ C ∧ D ∧ R ∧ E) ↔ R ∧ A ∧ B ∧ C ∧ D ∧ E :=
+    ⟨fun ⟨a, b, c, d, r, e⟩ => ⟨r, a, b, c, d, e⟩, fun ⟨r, a, b, c, d, e⟩ => ⟨a, b, c, d, r, e⟩⟩
+  rw [swap]
   unfold depositPrice
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_ite, Scalar.eval_ok_pure]
   have posAmount : (view d).amount.toNat = d.amount := rfl
@@ -177,6 +181,7 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
         ((view d).amount - DEAD_INS_SHARES).toNat = d.minted := by
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt big), dead, mint]
       rfl
+    rw [and_iff_right (show d.total / 1000 ≤ d.cash by rw [none, Nat.zero_div]; exact Nat.zero_le _)]
     simp only [none', beq_self_eq_true, true_and, Bool.true_eq_false, false_and, or_false]
     constructor
     · rintro ⟨_, ⟨_, big, rfl⟩, _, some_, _, least, t, added, more⟩
@@ -204,7 +209,8 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
     have sum : d.newTotal = d.total + d.minted := ite_eq_right none
     simp only [none', Bool.false_eq_true, false_and, true_and, false_or]
     constructor
-    · rintro ⟨m, ⟨_, _, divided⟩, _, some_, _, least, t, added, more⟩
+    · rintro ⟨m, ⟨_, _, _, low, divided⟩, _, some_, _, least, t, added, more⟩
+      refine ⟨ratio.mp low, ?_⟩
       obtain ⟨_, small, rfl⟩ := mulDiv_ok.mp divided
       obtain ⟨fits, rfl⟩ := add_ok.mp added
       have is : (UInt64.ofNat
@@ -217,7 +223,7 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
         rfl
       · rw [sum]
         exact fits
-    · intro may
+    · rintro ⟨low, may⟩
       have small : d.minted < 2 ^ 64 := by
         have := may.2.2.1
         omega
@@ -236,7 +242,7 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
         rfl
       obtain ⟨some_, least, _, _, more⟩ := (rest _ _ is).mpr ⟨t, may⟩
       refine ⟨UInt64.ofNat d.minted, ⟨⟨⟩, UInt64.pos_iff_ne_zero.mpr cash,
-        mulDiv_ok.mpr ⟨cash, ?_, congrArg _ mint⟩⟩, ⟨⟩, some_, ⟨⟩, least, _, add_ok.mpr ⟨fits, rfl⟩, more⟩
+        ⟨⟩, ratio.mpr low, mulDiv_ok.mpr ⟨cash, ?_, congrArg _ mint⟩⟩, ⟨⟩, some_, ⟨⟩, least, _, add_ok.mpr ⟨fits, rfl⟩, more⟩
       rw [mint] at small
       exact small
 

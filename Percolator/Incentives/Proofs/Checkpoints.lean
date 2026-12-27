@@ -161,10 +161,18 @@ theorem ours_step (dep : Deployment) (same : dep.entrypoint = entry) (notSystem 
   -- OpenPool
   · refine .pool d h program fun k pool => program ▸ ?_
     obtain ⟨-, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+    obtain ⟨-, -, -, -, -, -, data, -, tdata, -⟩ := openPool_both d h
+    obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+    by_cases config : k = d.cfg.key
+    · subst config
+      exact still_data h record data (by decide)
+    by_cases target : k = d.target.key
+    · subst target
+      exact still_data h targetRecord tdata (by decide)
     by_cases payer : k = d.payer.key
     · subst payer
       exact still_paid paid (openPool_payer d h)
-    exact still_rest only (by simp [pool, payer])
+    exact still_rest only (by simp [config, target, pool, payer])
   -- Submit
   · refine .submit d h program fun k chk pool => program ▸ ?_
     obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, -⟩ := submit_onlyIf d h
@@ -172,7 +180,8 @@ theorem ours_step (dep : Deployment) (same : dep.entrypoint = entry) (notSystem 
     exact still_rest only (by simp [pool, chk])
   -- Claim
   · refine .claim d h program fun k chk pool => program ▸ ?_
-    obtain ⟨-, -, -, -, -, -, -, poolRecord, -⟩ := claim_onlyIf d h
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, -, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
     obtain ⟨-, -, -, -, poolData, -, only⟩ := claim_effect d h
     have before := claim_token_sizes_before d h
     have after := claim_token_sizes d h
@@ -439,7 +448,8 @@ theorem submit_pool_size (d : Submit) (ok : d.ok) :
 theorem claim_pool_size (d : Claim) (ok : d.ok) :
     (d.c.acctOrEmpty d.pool.key).data.size = EpochPool.size.toNat ∧
       (d.committed.acctOrEmpty d.pool.key).data.size = EpochPool.size.toNat := by
-  obtain ⟨-, -, -, -, -, -, -, record, -⟩ := claim_onlyIf d ok
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, record, -, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
   obtain ⟨-, -, -, -, data, -⟩ := claim_effect d ok
   refine ⟨record.2.2.1, ?_⟩
   rw [now_data ok data, data.2.2]

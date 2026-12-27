@@ -95,13 +95,20 @@ theorem init_marked (d : Init) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.comm
 theorem openPool_marked (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
     Marked d.pid d.c d.committed k := by
   obtain ⟨new, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+  by_cases config : k = d.cfg.key
+  · subst config
+    exact marked_record record (by decide)
+  by_cases ofTarget : k = d.target.key
+  · subst ofTarget
+    exact marked_record targetRecord (by decide)
   by_cases pool : k = d.pool.key
   · subst pool
     exact marked_unused program new.1
   by_cases payer : k = d.payer.key
   · subst payer
     exact marked_paid paid (openPool_payer d h)
-  exact marked_rest only (by simp [pool, payer])
+  exact marked_rest only (by simp [config, ofTarget, pool, payer])
 
 theorem submit_marked (d : Submit) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, ready, -⟩ := submit_onlyIf d h
@@ -115,7 +122,8 @@ theorem submit_marked (d : Submit) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.
   exact marked_rest only (by simp [pool, chk])
 
 theorem claim_marked (d : Claim) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.committed k := by
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
   obtain ⟨-, -, -, -, -, -, only⟩ := claim_effect d h
   by_cases pool : k = d.pool.key
   · subst pool
@@ -409,6 +417,20 @@ theorem applyWeight_applies {dep : Deployment} {d : ApplyWeight} (stepped : Step
   · unfold closeAt
     rw [now]
     exact close
+
+/-- A lemma about one history of this program alone: it applies a proposal for a rate or a weight once. The sentence on
+the page, `ProposalUsedOnce`, is about the proposal's number and both programs; this one is about its address, with
+`votingEndSlot` as a premise for another governance program that might change a proposal. -/
+def NoApplyTwice : Prop :=
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ →
+    d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
 
 private def NoApplyTwiceOk : Prop :=
   (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →

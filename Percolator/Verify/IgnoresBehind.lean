@@ -1,4 +1,15 @@
 import LeanSVM.Verify.HandlerReads
+import Percolator.Core.Proofs.Claim
+import Percolator.Core.Proofs.ClearPosition
+import Percolator.Core.Proofs.Cranks
+import Percolator.Core.Proofs.CreateMarket
+import Percolator.Core.Proofs.InitDex
+import Percolator.Core.Proofs.OwnerOps
+import Percolator.Core.Proofs.PayIn
+import Percolator.Core.Proofs.PotPayout
+import Percolator.Core.Proofs.Price
+import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Proofs.WithdrawRead
 import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Vote
 import Percolator.Incentives.Proofs.AddFirst
@@ -19,11 +30,15 @@ import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Proofs.CloseRun
 import Percolator.Insurance.Proofs.DepositAllowed
 import Percolator.Insurance.Proofs.ForfeitRun
+import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.Proofs.RequestRun
-import Percolator.Matchers.Proofs.LimitFill
-import Percolator.Matchers.Proofs.PropAmmInit
-import Percolator.Oracles.Proofs.EwmaCrankProgram
-import Percolator.Oracles.Proofs.EwmaSettle
+import Percolator.Insurance.Proofs.WithdrawAllowed
+import Percolator.Matchers.Proofs.LimitQuote
+import Percolator.Matchers.Proofs.PropAmmQuoteLoop
+import Percolator.Matchers.Proofs.PropAmmSetup
+import Percolator.Matchers.Proofs.PropAmmUpdate
+import Percolator.Matchers.Proofs.PropAmmNote
+import Percolator.Oracles.Proofs.EwmaCrankHandler
 
 /-!
 # No operation depends on bytes behind an account's data
@@ -41,6 +56,77 @@ set_option autoImplicit false
 namespace Percolator.Verify.IgnoresBehind
 open LeanSVM.Verify.DslPdaExt
 
+/-- Core. The operations over a list of passed markets have no line: the refresh (10), the trades (11, 23), closing
+broke positions (12) and the takeover (15) are no `Handler`. -/
+structure CoreOps : Prop where
+  /-- 0 -/
+  initDex (signer : PdaSigner (Fin Core.Impl.InitDexAcc.count)) (now : UInt64) :
+    (Core.Impl.initDex signer now).toVerifiedHandlerN.IgnoresBehind
+  /-- 2 -/
+  createMarket (now : UInt64) : (Core.Impl.CreateMarket.create now).IgnoresBehind
+  /-- 4 -/
+  updateOracle (now : UInt64) : (Core.Impl.NewPrice.newPrice now).IgnoresBehind
+  /-- 5 -/
+  initPortfolio (now : UInt64) : (Core.Impl.NewPortfolio.init now).IgnoresBehind
+  /-- 6 -/
+  depositCollateral (now : UInt64) : (Core.Impl.Deposit.collateral now).IgnoresBehind
+  /-- 7 -/
+  withdrawCollateral (now : UInt64) : (Core.Impl.Withdraw.withdraw now).IgnoresBehind
+  /-- 8 -/
+  depositInsurance (now : UInt64) : (Core.Impl.Deposit.insurance now).IgnoresBehind
+  /-- 9 -/
+  withdrawInsurance (now : UInt64) : (Core.Impl.PotPayout.insurance now).IgnoresBehind
+  /-- 13 -/
+  clearDeadLeg (now : UInt64) : (Core.Impl.ClearPosition.clear now).IgnoresBehind
+  /-- 14 -/
+  startWindDown (now : UInt64) : (Core.Impl.StartWindDown.windDown now).IgnoresBehind
+  /-- 16 -/
+  resolveMarket (now : UInt64) : (Core.Impl.Resolve.resolve now).IgnoresBehind
+  /-- 17 -/
+  claimResolved (now : UInt64) : (Core.Impl.Claim.claim now).IgnoresBehind
+  /-- 19 -/
+  closeAccount (now : UInt64) : (Core.Impl.ClosePortfolio.closePortfolio now).IgnoresBehind
+  /-- 21 -/
+  claimReward (now : UInt64) : (Core.Impl.ClaimReward.claim now).IgnoresBehind
+  /-- 22 -/
+  setPortfolioMatcher (now : UInt64) : (Core.Impl.SetMatcher.setMatcher now).IgnoresBehind
+  /-- 24 -/
+  depositBuffer (now : UInt64) : (Core.Impl.Deposit.buffer now).IgnoresBehind
+  /-- 25 -/
+  withdrawBuffer (now : UInt64) : (Core.Impl.PotPayout.buffer now).IgnoresBehind
+  /-- 26 -/
+  closeMarket (now : UInt64) : (Core.Impl.CloseMarket.closeMarket now).IgnoresBehind
+
+theorem coreOps : CoreOps where
+  initDex :=
+    fun signer now => (Core.Impl.initDex signer now).toVerifiedHandlerN.behind_ignored
+      (Core.Proofs.InitDex.bounded signer now)
+  createMarket := fun now => (Core.Impl.CreateMarket.create now).behind_ignored (Core.Proofs.CreateMarket.bounded now)
+  updateOracle := fun now => (Core.Impl.NewPrice.newPrice now).behind_ignored (Core.Audit.Cranks.price_bounded now)
+  initPortfolio := fun now => (Core.Impl.NewPortfolio.init now).behind_ignored (Core.Audit.Cranks.init_bounded now)
+  depositCollateral :=
+    fun now => (Core.Impl.Deposit.collateral now).behind_ignored (Core.Audit.PayIn.bounded .portfolio now)
+  withdrawCollateral := fun now => (Core.Impl.Withdraw.withdraw now).behind_ignored (Core.Proofs.Withdraw.bounded now)
+  depositInsurance :=
+    fun now => (Core.Impl.Deposit.insurance now).behind_ignored (Core.Audit.PayIn.bounded .insurance now)
+  withdrawInsurance :=
+    fun now => (Core.Impl.PotPayout.insurance now).behind_ignored (Core.Audit.PotPayout.bounded .insurance now)
+  clearDeadLeg := fun now => (Core.Impl.ClearPosition.clear now).behind_ignored (Core.Proofs.ClearPosition.bounded now)
+  startWindDown :=
+    fun now => (Core.Impl.StartWindDown.windDown now).behind_ignored (Core.Audit.Cranks.windDown_bounded now)
+  resolveMarket := fun now => (Core.Impl.Resolve.resolve now).behind_ignored (Core.Audit.Resolve.resolve_bounded now)
+  claimResolved := fun now => (Core.Impl.Claim.claim now).behind_ignored (Core.Audit.Resolve.claim_bounded now)
+  closeAccount :=
+    fun now => (Core.Impl.ClosePortfolio.closePortfolio now).behind_ignored (Core.Audit.OwnerOps.portfolio_bounded now)
+  claimReward := fun now => (Core.Impl.ClaimReward.claim now).behind_ignored (Core.Audit.PotPayout.bounded .reward now)
+  setPortfolioMatcher :=
+    fun now => (Core.Impl.SetMatcher.setMatcher now).behind_ignored (Core.Audit.OwnerOps.matcher_bounded now)
+  depositBuffer := fun now => (Core.Impl.Deposit.buffer now).behind_ignored (Core.Audit.PayIn.bounded .buffer now)
+  withdrawBuffer :=
+    fun now => (Core.Impl.PotPayout.buffer now).behind_ignored (Core.Audit.PotPayout.bounded .buffer now)
+  closeMarket :=
+    fun now => (Core.Impl.CloseMarket.closeMarket now).behind_ignored (Core.Audit.OwnerOps.market_bounded now)
+
 /-- GovernanceModule -/
 structure GovernanceOps : Prop where
   /-- 0 -/
@@ -52,7 +138,7 @@ structure GovernanceOps : Prop where
   /-- 3 -/
   createProposal (now : UInt64) : (GovernanceModule.proposeHandler now).IgnoresBehind
   /-- 4 -/
-  castVote (now : UInt64) : (GovernanceModule.voteHandler now).IgnoresBehind
+  castVote (now : UInt64) : (GovernanceModule.voteHandler now).toVerifiedHandlerN.IgnoresBehind
   /-- 5 -/
   finalize (now : UInt64) : (GovernanceModule.finalizeHandler now).IgnoresBehind
   /-- 6 -/
@@ -75,7 +161,8 @@ theorem governanceOps : GovernanceOps where
   createProposal :=
     fun now => (GovernanceModule.proposeHandler now).behind_ignored (Governance.Proofs.Propose.propose_bounded now)
   castVote :=
-    fun now => (GovernanceModule.voteHandler now).behind_ignored (Governance.Proofs.Vote.vote_bounded now)
+    fun now => (GovernanceModule.voteHandler now).toVerifiedHandlerN.behind_ignored
+      (Governance.Proofs.Vote.vote_bounded now)
   finalize :=
     fun now => (GovernanceModule.finalizeHandler now).behind_ignored (Governance.Proofs.Decide.finalize_bounded now)
   closeEscrow :=
@@ -93,15 +180,16 @@ structure IncentivesOps : Prop where
   /-- 0 -/
   init (now : UInt64) : (Incentives.init now).IgnoresBehind
   /-- 1 -/
-  openPool (now : UInt64) : (Incentives.openPool now).IgnoresBehind
+  openPool (now : UInt64) : (Incentives.openPool now).toVerifiedHandlerN.IgnoresBehind
   /-- 2 -/
   submit (now : UInt64) : (Incentives.submit now).IgnoresBehind
   /-- 3 -/
-  claim (now : UInt64) : (Incentives.claim now).IgnoresBehind
+  claim (signer : PdaSigner (Fin Incentives.ClaimAcc.count)) (now : UInt64) :
+    (Incentives.claim signer now).IgnoresBehind
   /-- 4 -/
-  applyRate (now : UInt64) : (Incentives.applyRate now).IgnoresBehind
+  applyRate (now : UInt64) : (Incentives.applyRate now).toVerifiedHandlerN.IgnoresBehind
   /-- 5 -/
-  addFirst (now : UInt64) : (Incentives.addFirst now).IgnoresBehind
+  addFirst (now : UInt64) : (Incentives.addFirst now).toVerifiedHandlerN.IgnoresBehind
   /-- 6 -/
   closeCheckpoint (now : UInt64) : (Incentives.closeCheckpoint now).IgnoresBehind
   /-- 7 -/
@@ -109,43 +197,50 @@ structure IncentivesOps : Prop where
   /-- 8 -/
   vetoRate (now : UInt64) : (Incentives.vetoRate now).IgnoresBehind
   /-- 9 -/
-  addTarget (now : UInt64) : (Incentives.addTarget now).IgnoresBehind
+  addTarget (now : UInt64) : (Incentives.addTarget now).toVerifiedHandlerN.IgnoresBehind
   /-- 10 -/
   vetoWeight (now : UInt64) : (Incentives.vetoWeight now).IgnoresBehind
   /-- 11 -/
   vetoAdd (now : UInt64) : (Incentives.vetoAdd now).IgnoresBehind
   /-- 12 -/
-  applyWeight (now : UInt64) : (Incentives.applyWeight now).IgnoresBehind
+  applyWeight (now : UInt64) : (Incentives.applyWeight now).toVerifiedHandlerN.IgnoresBehind
   /-- 13 -/
-  openCheckpoint (now : UInt64) : (Incentives.openCheckpoint now).IgnoresBehind
+  openCheckpoint (now : UInt64) : (Incentives.openCheckpoint now).toVerifiedHandlerN.IgnoresBehind
 
 theorem incentivesOps : IncentivesOps where
   init := fun now => (Incentives.init now).behind_ignored (Incentives.init_bounded now)
-  openPool := fun now => (Incentives.openPool now).behind_ignored (Incentives.pool_bounded now)
+  openPool := fun now => (Incentives.openPool now).toVerifiedHandlerN.behind_ignored (Incentives.pool_bounded now)
   submit := fun now => (Incentives.submit now).behind_ignored (Incentives.submit_bounded now)
-  claim := fun now => (Incentives.claim now).behind_ignored (Incentives.claim_bounded now)
+  claim := fun signer now =>
+    (Incentives.claim signer now).behind_ignored (Incentives.claim_bounded signer now)
   applyRate :=
-    fun now => (Incentives.applyRate now).behind_ignored (Incentives.rateApply_bounded now)
-  addFirst := fun now => (Incentives.addFirst now).behind_ignored (Incentives.first_bounded now)
+    fun now => (Incentives.applyRate now).toVerifiedHandlerN.behind_ignored (Incentives.rateApply_bounded now)
+  addFirst := fun now => (Incentives.addFirst now).toVerifiedHandlerN.behind_ignored (Incentives.first_bounded now)
   closeCheckpoint :=
     fun now => (Incentives.closeCheckpoint now).behind_ignored (Incentives.checkpoint_bounded now)
   closeApplied :=
     fun now => (Incentives.closeApplied now).behind_ignored (Incentives.applied_bounded now)
   vetoRate := fun now => (Incentives.vetoRate now).behind_ignored (Incentives.rate_bounded now)
   addTarget :=
-    fun now => (Incentives.addTarget now).behind_ignored (Incentives.addTarget_bounded now)
+    fun now => (Incentives.addTarget now).toVerifiedHandlerN.behind_ignored (Incentives.addTarget_bounded now)
   vetoWeight :=
     fun now => (Incentives.vetoWeight now).behind_ignored (Incentives.weight_bounded now)
   vetoAdd := fun now => (Incentives.vetoAdd now).behind_ignored (Incentives.add_bounded now)
   applyWeight :=
-    fun now => (Incentives.applyWeight now).behind_ignored (Incentives.weightApply_bounded now)
+    fun now => (Incentives.applyWeight now).toVerifiedHandlerN.behind_ignored (Incentives.weightApply_bounded now)
   openCheckpoint :=
-    fun now => (Incentives.openCheckpoint now).behind_ignored (Incentives.open_bounded now)
+    fun now => (Incentives.openCheckpoint now).toVerifiedHandlerN.behind_ignored (Incentives.open_bounded now)
 
-/-- InsuranceModule. The other operations are not a `Handler` yet. -/
+/-- InsuranceModule -/
 structure InsuranceOps : Prop where
+  /-- 0 and 7 -/
+  initPool (kind : InsuranceModule.PoolKind) (now : UInt64) :
+    (InsuranceModule.initPool kind now).toVerifiedHandlerN.IgnoresBehind
   /-- 1 -/
   deposit (now : UInt64) : (InsuranceModule.deposit now).IgnoresBehind
+  /-- 2 and 8 -/
+  withdraw (kind : InsuranceModule.PoolKind) (signer : PdaSigner (Fin InsuranceModule.Withdraw.count)) (now : UInt64) :
+    (InsuranceModule.withdraw kind signer now).IgnoresBehind
   /-- 3 -/
   closeReceipt (now : UInt64) : (InsuranceModule.closeReceipt now).IgnoresBehind
   /-- 4 -/
@@ -156,8 +251,13 @@ structure InsuranceOps : Prop where
   forfeit (now : UInt64) : (InsuranceModule.forfeit now).IgnoresBehind
 
 theorem insuranceOps : InsuranceOps where
+  initPool := fun kind now =>
+    (InsuranceModule.initPool kind now).toVerifiedHandlerN.behind_ignored
+      (Insurance.Proofs.InitPoolPromises.bounded kind now)
   deposit :=
     fun now => (InsuranceModule.deposit now).behind_ignored (Insurance.Proofs.DepositAllowed.bounded now)
+  withdraw := fun kind signer now =>
+    (InsuranceModule.withdraw kind signer now).behind_ignored (Insurance.Proofs.WithdrawAllowed.bounded kind now)
   closeReceipt :=
     fun now => (InsuranceModule.closeReceipt now).behind_ignored (Insurance.Proofs.CloseRun.close_bounded now)
   request :=
@@ -173,50 +273,37 @@ structure EwmaOps : Prop where
   crankPyth (ts now : UInt64) : (EwmaOracle.crank (EwmaOracle.pythRead ts) now).IgnoresBehind
   crankChainlink (now : UInt64) : (EwmaOracle.crank EwmaOracle.chainlinkRead now).IgnoresBehind
   crankSwitchboard (now : UInt64) : (EwmaOracle.crank EwmaOracle.switchboardRead now).IgnoresBehind
-  crankSettling (now : UInt64) : (EwmaOracle.crank EwmaOracle.settlingRead now).IgnoresBehind
-  /-- 2, TriggerSettle -/
-  settleCustom (now : UInt64) : (EwmaOracle.settle EwmaOracle.settleCustomRead now).IgnoresBehind
-  settlePyth (ts now : UInt64) : (EwmaOracle.settle (EwmaOracle.settlePythRead ts) now).IgnoresBehind
-  settleChainlink (now : UInt64) : (EwmaOracle.settle EwmaOracle.settleChainlinkRead now).IgnoresBehind
-  settleSwitchboard (now : UInt64) : (EwmaOracle.settle EwmaOracle.settleSwitchboardRead now).IgnoresBehind
-
 theorem ewmaOps : EwmaOps where
   crankCustom :=
     fun now => (EwmaOracle.crank EwmaOracle.customRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.custom_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.custom_bounded now)
   crankPyth :=
     fun ts now => (EwmaOracle.crank (EwmaOracle.pythRead ts) now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.pyth_bounded ts now)
+      (Oracles.Proofs.EwmaCrankHandler.pyth_bounded ts now)
   crankChainlink :=
     fun now => (EwmaOracle.crank EwmaOracle.chainlinkRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.chainlink_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.chainlink_bounded now)
   crankSwitchboard :=
     fun now => (EwmaOracle.crank EwmaOracle.switchboardRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.switchboard_bounded now)
-  crankSettling :=
-    fun now => (EwmaOracle.crank EwmaOracle.settlingRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.settling_bounded now)
-  settleCustom :=
-    fun now => (EwmaOracle.settle EwmaOracle.settleCustomRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.custom_bounded now)
-  settlePyth :=
-    fun ts now => (EwmaOracle.settle (EwmaOracle.settlePythRead ts) now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.pyth_bounded ts now)
-  settleChainlink :=
-    fun now => (EwmaOracle.settle EwmaOracle.settleChainlinkRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.chainlink_bounded now)
-  settleSwitchboard :=
-    fun now => (EwmaOracle.settle EwmaOracle.settleSwitchboardRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.switchboard_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.switchboard_bounded now)
 
-/-- PropAmm. The other operations are not a `Handler` from the input on yet. -/
+/-- PropAmm -/
 structure PropAmmOps : Prop where
   /-- 0 -/
-  init (now : UInt64) : (Matcher.Dsl.initHandler now).IgnoresBehind
+  init : PropAmm.initHandler.IgnoresBehind
+  /-- 1 -/
+  update : PropAmm.updateHandler.IgnoresBehind
+  /-- 2 -/
+  quote (now : Oracle.Now) : (PropAmm.quoteSteps now.time now.slot).IgnoresBehind
+  /-- 3 -/
+  note (now : Oracle.Now) : (PropAmm.noteHandler now).IgnoresBehind
 
 theorem propAmmOps : PropAmmOps where
-  init :=
-    fun now => (Matcher.Dsl.initHandler now).behind_ignored (Matchers.Proofs.PropAmmInit.bounded now)
+  init := PropAmm.initHandler.behind_ignored PropAmm.Proofs.init_bounded
+  update := PropAmm.updateHandler.behind_ignored PropAmm.Proofs.update_bounded
+  quote := fun now =>
+    (PropAmm.quoteSteps now.time now.slot).behind_ignored (PropAmm.Steps.quote_bounded ⟨now.slot, now.time⟩)
+  note := fun now => (PropAmm.noteHandler now).behind_ignored (PropAmm.Proofs.note_bounded now)
 
 /-- LimitMatcher -/
 structure LimitMatcherOps : Prop where
@@ -225,7 +312,7 @@ structure LimitMatcherOps : Prop where
   /-- 1 -/
   placeOrder : LimitBook.placeHandler.IgnoresBehind
   /-- 2 -/
-  fillOrders (now : UInt64) : (LimitBook.fillSteps now).IgnoresBehind
+  fillOrders (now : UInt64) : (LimitBook.quoteSteps now).IgnoresBehind
   /-- 3 -/
   cancelOrder : LimitBook.cancelHandler.IgnoresBehind
   /-- 4 -/
@@ -236,7 +323,7 @@ structure LimitMatcherOps : Prop where
 theorem limitMatcherOps : LimitMatcherOps where
   initBook := LimitBook.initHandler.behind_ignored LimitBook.Proofs.init_bounded
   placeOrder := LimitBook.placeHandler.behind_ignored LimitBook.Proofs.place_bounded
-  fillOrders := fun now => (LimitBook.fillSteps now).behind_ignored LimitBook.Proofs.fill_bounded
+  fillOrders := fun now => (LimitBook.quoteSteps now).behind_ignored (LimitBook.Proofs.quote_bounded now)
   cancelOrder := LimitBook.cancelHandler.behind_ignored LimitBook.Proofs.cancel_bounded
   cancelAll := LimitBook.cancelAllHandler.behind_ignored LimitBook.Proofs.cancelAll_bounded
   crankTrailing := LimitBook.crankHandler.behind_ignored LimitBook.Proofs.crank_bounded

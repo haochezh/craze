@@ -15,9 +15,8 @@ open LeanSVM
 /-- The config of one reward. -/
 svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | pdaBump           : u8     @ 4
-  | burnMode          : u8     @ 5
-  | quoteDecimals     : u8     @ 6
-  | targetDecimals    : u8     @ 7
+  | quoteDecimals     : u8     @ 5
+  | reserved          : u16    @ 6
   | percProg          : pubkey @ 8
   | dex               : pubkey @ 40
   | market            : pubkey @ 72
@@ -25,19 +24,16 @@ svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | quoteVault        : pubkey @ 136
   | targetMint        : pubkey @ 168
   | targetEscrow      : pubkey @ 200
-  | targetTokProg     : pubkey @ 232
-  | burnSinkTok       : pubkey @ 264
-  | activeEpochAcc    : pubkey @ 296
-  | epochSlots        : u64    @ 328
-  | minBatch          : u64    @ 336
-  | rate              : u64    @ 344
-  | activeEpochId     : u64    @ 352
-  | activeQuote       : u64    @ 360
-  | rollover          : u64    @ 368
-  | pendingClaims     : u64    @ 376
-  | totalQuoteSpent   : u64    @ 384
-  | totalTargetBurned : u64    @ 392
-  | marketId          : u64    @ 400
+  | activeEpochAcc    : pubkey @ 232
+  | epochSlots        : u64    @ 264
+  | minBatch          : u64    @ 272
+  | rate              : u64    @ 280
+  | activeEpochId     : u64    @ 288
+  | activeQuote       : u64    @ 296
+  | rollover          : u64    @ 304
+  | pendingClaims     : u64    @ 312
+  | marketId          : u64    @ 320
+  | minRate           : u64    @ 328
 
 /-- One auction epoch. -/
 svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where
@@ -52,8 +48,6 @@ svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where
   | quotePaid    : u64    @ 72
   | startSlot    : u64    @ 80
   | endSlot      : u64    @ 88
-  | claimedQuote : u64    @ 96
-  | claimedBids  : u64    @ 104
 
 /-- The receipt of one bidder's bids in one epoch. Bytes 4..8 are free: they have no meaning, nobody reads them. -/
 svm_struct Bid marker "BIDR" error Percolator.PErr.invalidMagic where
@@ -63,8 +57,8 @@ svm_struct Bid marker "BIDR" error Percolator.PErr.invalidMagic where
   | epochId  : u64    @ 104
   | amount   : u64    @ 112
 
-example : Reward.marker = Percolator.RewardModule.MAGIC_REWARD := rfl
-example : Epoch.marker = Percolator.RewardModule.MAGIC_EPOCH := rfl
-example : Bid.marker = Percolator.RewardModule.MAGIC_BID := rfl
+example : Reward.marker = Percolator.Reward.MAGIC_REWARD := rfl
+example : Epoch.marker = Percolator.Reward.MAGIC_EPOCH := rfl
+example : Bid.marker = Percolator.Reward.MAGIC_BID := rfl
 
 end Percolator.Reward.Rec

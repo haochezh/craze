@@ -393,8 +393,9 @@ theorem short_step {dep : Deployment} {c c' : Chain} (notSystem : dep.progId ≠
       rw [equal, same]
       exact matched
   | claim d ok program others =>
-    obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, poolCfg, chkCfg, sameTarget, -, -, -, opened, lastEpoch,
-      unclaimed, -⟩ := claim_onlyIf d ok
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, poolCfg, chkCfg, sameTarget, -, lastEpoch,
+        unclaimed, -, opened⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
     obtain ⟨after, chkData, minted, poolEq, poolData, -⟩ := claim_effect d ok
     have was : Chk dep.progId d.c d.chk.key := program ▸ chkRecord.2
     have wasPool : IsPool dep.progId d.c d.pool.key := program ▸ poolRecord.2
@@ -543,7 +544,7 @@ theorem short_of_reached (dep : Deployment) (c : Chain) (reached : Reached entry
   obtain ⟨same, notSystem, c₀, history, fresh, path⟩ := reached
   have start : Reached entry dep c₀ := ⟨same, notSystem, c₀, [], fresh, .nil c₀⟩
   have nothing : Short dep.progId c₀ :=
-    ⟨fun q pool => absurd pool.1 (fresh q), fun k chk => absurd chk.1 (fresh k)⟩
+    ⟨fun q pool => absurd pool.1 (fresh.unowned q), fun k chk => absurd chk.1 (fresh.unowned k)⟩
   have carry {a b es} (path : HistoryPath (EntryStep dep) a es b) :
       Reached entry dep a → Short dep.progId a → Short dep.progId b := by
     have one_ : ∀ {x y : Chain} {fs : List TxEntry}, Reached entry dep x → HistoryPath (EntryStep dep) x fs y →
@@ -625,7 +626,29 @@ theorem claimNeverShort : ClaimNeverShort := by
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at within'
   exact Nat.le_trans within' (Nat.min_le_left _ _)
 
+theorem unclaimedScoresFit : UnclaimedScoresFit := by
+  intro dep c q chks reached poolRecord nodup p listed scores
+  have pool : IsPool dep.progId c q := poolRecord.2
+  have open_of : chks.map (open_ dep.progId c q) = chks.map fun k => (checkpointAt c k).epochScore.toNat :=
+    List.map_congr_left fun k member => by
+      obtain ⟨record, cfg, target, epoch, unclaimed⟩ := listed k member
+      exact ite_eq_left ⟨record.2, ⟨cfg, target, epoch⟩, unclaimed⟩
+  have inv := (short_of_reached dep c reached).pool q pool
+  have within := inv.scores chks nodup
+  have left := inv.left chks nodup
+  rw [open_of] at within left
+  exact ⟨within, Nat.add_comm (p.totalMinted.toNat * p.totalScore.toNat) _ ▸ left⟩
+
+theorem poolNotEarly : PoolNotEarly := by
+  intro dep c q reached poolRecord
+  have pool : IsPool dep.progId c q := poolRecord.2
+  have fine := (epochInv_of_reached dep c reached).pool q pool
+  exact ⟨fine.born, fine.past,
+    ((short_of_reached dep c reached).pool q pool).early⟩
+
 #print axioms poolWithinCap
 #print axioms claimNeverShort
+#print axioms unclaimedScoresFit
+#print axioms poolNotEarly
 
 end Percolator.Incentives

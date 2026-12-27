@@ -10,7 +10,7 @@ The record says that the vote was cast. It is at the one address of its proposal
 set_option autoImplicit false
 
 namespace Percolator.GovernanceModule
-open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
 
 /-! ### Op 4 `CastVote` -/
@@ -39,7 +39,7 @@ structure Voting where
 
 open Vote in
 /-- Op 4. Data: `[4]`. All coins in the escrow vote yes, and they stay locked until voting ends. -/
-@[inline] def voteHandler (_now : UInt64) : VerifiedHandlerN 2 (Fin count) 1 Voting UInt64 where
+@[inline] def voteHandler (_now : UInt64) : Handler 2 (Fin count) 1 Voting UInt64 where
   targets := DslBranch.vec2 proposal escrow
   specs := [(proposal, openProposalSpec), (escrow, { escrowSpec with
     tag := some (VoteEscrow.magicOff, GOV_ESCROW_MAGIC)

@@ -15,8 +15,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
-open Percolator.Core.Rec (Market)
 
 open DepositAllowed
 
@@ -35,7 +33,8 @@ theorem specs_iff : (∀ p ∈ (deposit d.c.slot).specs, p.2.Sat d.inputs p.1) �
     (d.receipt.writable ∧ d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.owner = d.pid ∧
       Receipt.size ≤ UInt64.ofNat d.receipt.old.data.size) ∧ d.owner.signed ∧ d.dex.writable ∧
     (d.mkt.writable ∧ d.mkt.old.lamports ≠ 0 ∧ d.mkt.old.owner = d.core.key ∧
-      Market.size.toNat ≤ d.mkt.old.data.size ∧ byteArrayReadU32 d.mkt.old.data 0 = Market.marker) ∧
+      Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size ∧
+          byteArrayReadU32 d.mkt.old.data 0 = Percolator.Rec.Market.marker) ∧
     d.src.writable ∧ d.vault.writable := by
   have receipt : AccountSpec.Sat d.inputs InsuranceModule.Deposit.receipt
       { writable := true, owner := .program, minSize := Receipt.size } ↔
@@ -61,20 +60,20 @@ theorem allowed_iff : (d.Meets (deposit d.c.slot) ∧ 17 ≤ d.ix.size) ↔ d.Al
   · rintro ⟨⟨count, distinct, sat, v, b, read, computed⟩, long⟩
     obtain ⟨⟨poolW, pool⟩, ⟨receiptW, live, owned, _⟩, signed, dexW, ⟨mktW, mktLive, mktOwned, mktSize, mktTag⟩, srcW,
       vaultW⟩ := (specs_iff d).mp sat
-    obtain ⟨other, core, dex, market, mint, id, active, token, front, size, use, _, rfl⟩ := (reads_iff d v).mp read
-    obtain ⟨some_, least, total, shares, _⟩ := (price_iff d b).mp computed
+    obtain ⟨other, core, dex, market, mint, id, idDex, active, token, front, size, use, _, rfl⟩ := (reads_iff d v).mp read
+    obtain ⟨some_, least, total, shares, ratio, _⟩ := (price_iff d b).mp computed
     exact ⟨⟨count, long, distinct, signed, ⟨live, owned, (size_iff d).mp size⟩, use,
       ⟨pool, dex, market, mint, core, other⟩, ⟨poolW, receiptW, dexW, mktW, srcW, vaultW⟩, token⟩,
-      ⟨mktLive, ⟨mktOwned.trans core.symm, mktSize, mktTag, id⟩, active, front⟩, some_, least, total, shares⟩
+      ⟨mktLive, ⟨mktOwned.trans core.symm, mktSize, mktTag, id, idDex⟩, active, front⟩, some_, least, total, shares, ratio⟩
   · rintro ⟨⟨count, long, distinct, signed, ⟨live, owned, size⟩, use, ⟨pool, dex, market, mint, core, other⟩,
-      ⟨poolW, receiptW, dexW, mktW, srcW, vaultW⟩, token⟩, ⟨mktLive, ⟨mktOwned, mktSize, mktTag, id⟩, active, front⟩,
-      some_, least, total, shares⟩
+      ⟨poolW, receiptW, dexW, mktW, srcW, vaultW⟩, token⟩, ⟨mktLive, ⟨mktOwned, mktSize, mktTag, id, idDex⟩, active, front⟩,
+      some_, least, total, shares, ratio⟩
     have size' := (size_iff d).mpr size
     refine ⟨⟨count, distinct, (specs_iff d).mpr ⟨⟨poolW, pool⟩, ⟨receiptW, live, owned, ?_⟩, signed, dexW,
       ⟨mktW, mktLive, mktOwned.trans core, mktSize, mktTag⟩, srcW, vaultW⟩, view d, plan d,
       (reads_iff d _).mpr ⟨other, core,
-      dex, market, mint, id, active, token, front, size', use, ?_, rfl⟩, (price_iff d _).mpr
-      ⟨some_, least, total, shares, rfl⟩⟩, long⟩
+      dex, market, mint, id, idDex, active, token, front, size', use, ?_, rfl⟩, (price_iff d _).mpr
+      ⟨some_, least, total, shares, ratio, rfl⟩⟩, long⟩
     · rw [size']
       exact UInt64.le_refl _
     · rw [UInt64.lt_iff_toNat_lt]
@@ -100,17 +99,18 @@ theorem data_eq : (depositCpi.data (view d) d.c.slot (plan d)).toBytes = d.reque
 theorem did (ok : d.ok) :
     d.Allowed ∧ d.CallMade (deposit d.c.slot) depositCpi (fun _ _ _ => true) (view d) (plan d) := by
   have long : 17 ≤ d.ix.size := by
-    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows table row (by decide)) ok)
+    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows dispatch_rows row (by decide))
+      ok)
       (by decide)
     obtain ⟨_, _, same, stack, now, _, silent, _, _, _, _, _, _, run, _, _⟩ := ran
     obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from deposit (safe _) (bounded _) d.fits same stack now silent run
     exact long
-  obtain ⟨met, made⟩ := d.met_calls deposit table row (safe _) (bounded _) sized
+  obtain ⟨met, made⟩ := d.met_calls deposit dispatch_rows row (safe _) (bounded _) sized
     (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) ok
   refine ⟨(allowed_iff d).mp ⟨met, long⟩, ?_⟩
   obtain ⟨_, _, _, v, b, read, computed⟩ := met
-  obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2.2
-  obtain rfl : b = plan d := ((price_iff d b).mp computed).2.2.2.2
+  obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2.2.2
+  obtain rfl : b = plan d := ((price_iff d b).mp computed).2.2.2.2.2
   exact made _ _ read computed
 
 theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
@@ -119,12 +119,12 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
   obtain ⟨⟨_, _, _, signed, ⟨live, _, _⟩, _, ⟨pool, _, _, _, core, _⟩, ⟨_, _, dexW, mktW, srcW, vaultW⟩, _⟩, _⟩ := may
   have count : d.metas.length = InsuranceModule.Deposit.count := met.count
   have distinct := met.distinct
-  refine d.meets_calls deposit table row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
+  refine d.meets_calls deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (show ∀ p ∈ (deposit 0).distinct, p.1 ≠ p.2 by decide) long met ?_
     (inside := ?_)
   · intro v new read computed _
-    obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2.2
-    obtain rfl : new = plan d := ((price_iff d new).mp computed).2.2.2.2
+    obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2.2.2
+    obtain rfl : new = plan d := ((price_iff d new).mp computed).2.2.2.2.2
     have target : TargetKey.eval d.inputs depositCpi.target = d.core.key := core
     have entries : (depositCpi.entries (view d) d.c.slot (plan d)).list = [((3 : Fin 10), true, false),
       (4, true, false), (2, false, true), (5, true, false), (6, false, false), (7, true, false),
@@ -164,7 +164,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
         rw [writes]
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
         exact ⟨a, b⟩
-      refine asks c₁ others fun k => ?_
+      refine asks c₁ ⟨wrote.sysvars, others, fun k => ?_⟩
       by_cases listed : k ∈ (d.writes (deposit d.c.slot) (view d) (plan d)).map Prod.fst
       · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
         cases get : d.c.accts p.1 with
@@ -191,7 +191,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
 
 theorem only_and_always : Deposit.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry deposit LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide),
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide),
     fun d => ⟨fun ok => (did d ok).1, works_if d⟩⟩
 
 /-! ### The other sentences -/
@@ -267,7 +267,7 @@ theorem marked {a : ChainAcct} {pid : Pubkey} {rest : List Receipt.Put} (size : 
     header_marker _ _ (Nat.le_of_eq size.symm)⟩
 
 theorem receipt_has_more : Deposit.ReceiptHasMore := fun d ok => by
-  obtain ⟨⟨⟨_, _, _, _, ⟨live, owned, size⟩, _⟩, _, _, _, _, shares⟩, _⟩ := did d ok
+  obtain ⟨⟨⟨_, _, _, _, ⟨live, owned, size⟩, _⟩, _, _, _, _, shares, _⟩, _⟩ := did d ok
   have new := (records d ok).2
   have long : Receipt.size.toNat ≤ d.receipt.old.data.size := Nat.le_of_eq size.symm
   have after : d.receipt.after = { d.receipt.before with
@@ -307,16 +307,55 @@ theorem only_rounding : Deposit.OnlyRoundingIsLost := fun d ok => by
     obtain ⟨le, loss, price⟩ := DepositBooks.back_later cash some_ mint sum
     exact ⟨le, fun zero => absurd zero none, fun _ => ⟨price, loss⟩⟩
 
-theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt own => by
+/-- After the handler's own writes, the call takes nothing from the accounts of this program. -/
+theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs (deposit d.c.slot) v b := by
   obtain ⟨⟨met, long⟩, -⟩ := did d ok |>.imp (allowed_iff d).mpr id
   obtain ⟨_, _, _, v, b, read, computed⟩ := met
   have other : d.core.key ≠ d.pid := (did d ok).1.1.2.2.2.2.2.2.1.2.2.2.2.2
-  exact (d.calls_keep_ours deposit table row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
-    (fun _ _ _ _ => rfl) other ok read computed).others d
-    (fun i => match i with
-      | 0 => pool
-      | 1 => receipt) own
+  exact ⟨v, b, d.calls_keep_ours deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
+    (fun _ _ _ _ => rfl) other ok read computed⟩
 
+/-- What a call leaves of an account that the handler does not write. -/
+theorem untouched {c c' : Chain} {pid k : Pubkey}
+    (ours : (c.acctOrEmpty k).owner = pid → c'.acctOrEmpty k =
+      { c.acctOrEmpty k with lamports := (c'.acctOrEmpty k).lamports } ∧
+      (c.acctOrEmpty k).lamports ≤ (c'.acctOrEmpty k).lamports)
+    (given : (c.acctOrEmpty k).owner ≠ pid → (c'.acctOrEmpty k).owner = pid → ∀ i,
+      i < (c'.acctOrEmpty k).data.size → i < 10240 → (c'.acctOrEmpty k).data.get! i = 0) : Untouched c c' pid k := by
+  unfold Untouched
+  dsimp only
+  split
+  · next own => exact ours own
+  · next other =>
+    intro own
+    have zero (i : Nat) (few : i < 4) : byteArrayRead (c'.acctOrEmpty k).data i = 0 := by
+      by_cases inside : i < (c'.acctOrEmpty k).data.size
+      · refine Eq.trans ?_ (given other own i inside (by omega))
+        unfold byteArrayRead
+        rw [dite_eq_left inside]
+        exact (getElem!_pos (c'.acctOrEmpty k).data.data i inside).symm
+      · exact dite_eq_right inside
+    unfold byteArrayReadU32
+    simp only [zero _ (by decide : 0 < 4), zero _ (by decide : 0 + 1 < 4), zero _ (by decide : 0 + 2 < 4),
+      zero _ (by decide : 0 + 3 < 4)]
+    decide
+
+/-- `Untouched`, for an account that is ours already. -/
+theorem ours_stay {c c' : Chain} {pid k : Pubkey} (kept : Untouched c c' pid k)
+    (own : (c.acctOrEmpty k).owner = pid) : c'.acctOrEmpty k =
+      { c.acctOrEmpty k with lamports := (c'.acctOrEmpty k).lamports } ∧
+      (c.acctOrEmpty k).lamports ≤ (c'.acctOrEmpty k).lamports := by
+  unfold Untouched at kept
+  dsimp only at kept
+  rwa [ite_eq_left own] at kept
+
+theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt => by
+  obtain ⟨_, _, kept⟩ := ours_kept d ok
+  have apart : ∀ i, q ≠ d.inputs.key ((deposit d.c.slot).targets i) := fun i => match i with
+    | 0 => pool
+    | 1 => receipt
+  exact untouched (fun own => kept.others d apart own) (fun other own i inside small =>
+    kept.given d apart other own inside small)
 
 end Percolator.Insurance.Proofs.DepositPromises
 

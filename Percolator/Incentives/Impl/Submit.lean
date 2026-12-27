@@ -1,7 +1,5 @@
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Incentives.Impl.OpenCheckpoint
 
 /-!
@@ -60,7 +58,7 @@ open SubmitAcc in
   targets := fun i => if i = 0 then pool else chk
   specs := [(cfg, IncentiveConfig.account {}), (target, IncentiveTarget.account {}),
     (pool, EpochPool.account { writable := true }), (chk, ReceiptCheckpoint.account { writable := true }),
-    (receipt, { minSize := 136 }), (owner, { signer := true })]
+    (receipt, { minSize := 128 }), (owner, { signer := true })]
   distinct := [(pool, chk)]
   errAlias := Err.invalidAccountData
   read := do
@@ -102,7 +100,5 @@ open SubmitAcc in
     else ReceiptCheckpoint.set [.header 0 0 0, .owner v.ownerKey, .lastEpoch v.epoch,
       .lastCountedSlot out.counted, .epochScore out.score]
   event := fun v slot out => ⟨2, v.epoch, slot, out.score, 0⟩
-
-def submitEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly submit getClockSlot 1 input
 
 end Percolator.Incentives

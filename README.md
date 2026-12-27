@@ -3,94 +3,61 @@
 **Research software. No independent production audit is claimed.** Provided under the
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
-[Architecture](ARCHITECTURE.md) · [Core Audit](Percolator/Core/AUDIT.md) ·
-[Invariants](INVARIANTS.md) · [Proof Catalog](PROOFS.md) ·
-[Quickstart](#quickstart)
+A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `f2dc7945dbd2af8a30c18a4a1fa6e33911d49995`).
 
-`percolator-lean` is a cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 via
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `f674a46c2a635f58f57cff61fe050c1a88fb45d8`).
-Each user portfolio supports up to eight positions sharing free collateral across isolated markets with independent
-mark/funding clamps, insurance pools, bankruptcy buffers, and fee auctions.
+## What a human has to read
 
----
+Lean checks the proofs, about 190,000 lines in the folders `Proofs`. Nobody has to read them. Lean cannot check that a
+promise says what you want it to say, or that no promise is missing. That is the part for a human, and it is small.
 
-## Programs & Audit Surface
+**Start here, about 900 lines:** three pages say what Core, the program that holds the money, promises to everybody.
 
-Every production program ships a standalone `Audit/` specification paired 1-to-1 with concrete non-vacuity witnesses
-(`*NV`), real-entrypoint executable `#guard` tests (`Abi/`), and a human-readable `AUDIT.md`. Companion `Audit/`
-modules have **zero `Percolator.Core` imports**, and every proof checks strictly under Lean's standard kernel axioms
-`[propext, Classical.choice, Quot.sound]`.
+1. [Headline](Percolator/Core/Audit/Headline.lean): capital, isolation between markets, new markets, safe pools. The
+   text at the top of the page also says what is **not** promised.
+2. [Never](Percolator/Core/Audit/Never.lean): what never happens, whatever anybody does.
+3. [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck.
 
-| Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
-|---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `136,128` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
-| **InsuranceModule** | `insurance_module.so` | `32,296` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 1, 3, 4, 5 and 6 whole, as declared handlers; Ops 0 and 2 guards, pricing and account-word commits on `Query` / `Scalar`, with create and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
-| **RewardModule** | `reward_module.so` | `38,136` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat`, guards/reads on `Query`/`Scalar`, and final stages on `VerifiedPostStage`/`VerifiedPostStageN 2` (incl. Op 4 close & dust sweep) | Auction epochs, bid receipts, quote pot, target escrow |
-| **GovernanceModule** | `governance_module.so` | `30,688` | [`Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | One declared handler for each of its ten ops | Realms, proposals, vote records, voting-token escrow |
-| **IncentivesModule** | `incentives_module.so` | `66,976` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | All 14 ops whole, one declared handler each | Emission targets, epoch pools, incentive mint PDA |
-| **OracleAdapter** | `oracle_adapter.so` | `25,216` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `Audit/Impl = 0.82x`) | Adapter config & bound market oracle updates (no cash) |
-| **EwmaOracle** | `ewma_oracle.so` | `72,936` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
-| **Matcher** | `matcher.so` | `12,152` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; quotes only for delegated LP portfolio |
-| **LimitMatcher** | `limit_matcher.so` | `26,136` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Ops 0/3/4 on `VerifiedHandlerEv`, Op 1 on `Query`/`DslPostStage`, Ops 2/5 final write on DSL | Zero custody; personal 8-slot orderbook for delegated LP |
-| **EvilMatcher** *(test)* | `evil_matcher.so` | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | Direct-ABI test fixture | Test fixture only — **do not deploy** |
-| **Noop** *(test)* | `noop.so` | — | `Examples.Noop` (`lean-svm`) | Test fixture | No custody or protocol state |
+Then read [what is assumed about Solana](AUDIT.md#4-what-is-assumed-about-solana) and
+[what is not covered](AUDIT.md#5-what-is-not-covered). A promise is worth no more than its assumptions.
 
-`PercolatorVault` and `OracleAmmMatcher` are not on `main` at present. They come back after the port of the other
-programs ([#409](https://github.com/aeyakovenko/percolator-lean/issues/409), branch `vault-oracleamm-archive`).
+**Go on only as far as you need:**
 
----
+| Your question | Read | Lines, about |
+|---|---|---|
+| What exactly does one operation of Core do? | its promises, then its code: [the table](AUDIT.md#3-core-one-operation-at-a-time) | 100 to 500 |
+| Is something missing in Core's promises? | all promises and all code of Core, same table | 3,800 + 4,000 |
+| Can I trust another program here? | its promises and its code: [the programs](AUDIT.md#1-the-programs) | 900 to 2,500 each |
+| Is the model of Solana right? | [lean-svm's own audit guide](https://github.com/aeyakovenko/lean-svm/blob/main/AUDIT.md), once for all programs | see there |
 
-## What Is Proved & Known Boundaries
+How to read a promise page: a `def … : Prop` without parameters is a promise, with a comment in plain English above it.
+The other definitions are the words that it uses. If comment and definition differ, the definition counts. Two commands
+check that every promise has a proof:
 
-For the complete invariant matrix, theorem-by-theorem catalog, and gap index, read **[`INVARIANTS.md`](INVARIANTS.md)**
-and **[`PROOFS.md`](PROOFS.md)**. High-level summary:
+```bash
+lake build --wfail Percolator
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
+```
 
-- **Compiled Core (`Percolator/Core/` & `Percolator/Verify/`):** All 21 live Core opcodes satisfy `WaveHandlers`
-  ([`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1420)), `MktInsStepLaw`, and
-  `MktBufStepLaw`, discharging whole-trace classic-SPL vault backing, unauthorized-outflow prevention, and oracle-field
-  frames. Insurance/buffer LP share conservation also assumes what Core's deposit and withdraw calls do: the market's
-  cash moves by exactly the amount, without overflow, and its fronted cash and status stay (`PROOFS.md` §6.8).
-  Single-step and Genesis C13/C14 ledger proofs live in
-  [`Percolator/Core/Audit/Ledger.lean`](Percolator/Core/Audit/Ledger.lean) and
-  [`CoreGenesisLedgerTrace.lean`](Percolator/Verify/CoreGenesisLedgerTrace.lean).
-- **Token-2022 Collateral (`#250` closed):** Unconditionally rejects `PermanentDelegate` (`ty = 12`) and
-  accounting-breaking mint extensions under both `allowFreeze = 0` and `allowFreeze = 1`; supports 165 B base
-  accounts and 170 B `ImmutableOwner` ATAs (preserving TLV bytes). Issuer freeze powers remain real under
-  `allowFreeze = 1`, and whole-trace Token-2022 custody remains conditional on `Token2022HandlerPres` (**G11**).
-- **SIMD-0460 `data_len` Read Safety (`#235` closed):** [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean)
-  and [`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) prove `StrictDataReadSafe` across all 9 Core
-  `VerifiedHandlerEv` handlers, `GrowthReserveIndependent` over `serializeTx` across enumerated
-  Core/Governance/Insurance DSL handlers, and a 7 B distinguishing witness, paired with 258-gate mainnet LiteSVM
-  short-account tests (`boring_99`).
-- **Model vs. Compiled Scope:** Several user-level liveness stories (multi-step wind-down, open-leg withdrawal, LP
-  exit games) are proved on abstract models (`CoreWorld`, `Percolator6World`) and do not yet transfer automatically
-  to compiled traces (**G2**, **G3**, **G4**, **G10**). Eleven single-transaction compiled forward-existence theorems
-  and linked classic-SPL Insurance withdrawal settlements are proved; see [`PROOFS.md` §8](PROOFS.md#8-known-proof-gaps).
-- **Economic & Operational Assumptions (outside code):** Market risk/LVR, at least one honest keeper, live honest
-  oracles, willing counterparties for reducing fills, and on-chain deployment verification + upgrade-authority freeze.
+**Still to be trusted, not proved:** that the compiled bytes do what the Lean programs do
+([below](#programs-and-bytes)). [AUDIT.md](AUDIT.md) is the full guide, with warnings for traders, investors, market
+creators and bidders.
 
 ---
 
-## Certification & TCB Boundary
+## Programs and bytes
 
-Full detail: [`PROOFS.md` §5.1](PROOFS.md#51-certification--tcb-boundary).
+The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with `lean-svm build
+--certify`: the pinned compiler runs its checks on each compile, as native code, and Lean's kernel checks nothing
+about that one program. They are the 9 programs of [`programs.json`](programs.json), the test program `TestMatcher`
+and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 9, the compile reproduces them, and the script
+fails if one differs.
 
-`scripts/build-and-test.sh` compiles all 11 ELF targets with `lean-svm build --certify`, and
-[`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and FIPS 180-4 SHA-256 digest
-for all 10 certified targets (`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
-`IncentivesModule`, `OracleAdapter`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
-checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L136) and
-[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L150).
+**There is at the moment no theorem in this repository that ties a promise to the bytes.** That is
+[lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173).
 
-- **What Layer 1 proves:** Given a `CheckedArtifact expectedElfSize expectedSha256Hex` (the environment-independent
-  successor to `StrictElfArtifact`, or a `FullCursorReplayCertificate` / `FullReplayCertificate` plus source, input,
-  and runtime obligations), every successful Lean `dispatch` run is matched by a non-trapping `ProgramMachine` run
-  halting with code `0` in an agreeing state, unknown opcodes reject, and committed chain state matches Lean semantics.
-- **What stays conditional (G6):** No concrete `CheckedArtifact` or replay certificate for a Percolator binary is
-  constructed inside the Lean kernel — all 10 ELF bridges remain universally quantified over the artifact and runtime
-  obligations.
-- **Outside the model:** Agave's loader/JIT/syscalls, verifying deployed bytecode matches the pinned digests, removing
-  upgrade authorities, and quote-mint issuer policies.
+**Outside the model:** Agave's loader, interpreter and JIT, that the deployed bytes are these programs, that upgrade
+authorities are removed, and what the issuer of a collateral mint may do.
 
 ---
 
@@ -100,22 +67,24 @@ Uses the Lean toolchain in [`lean-toolchain`](lean-toolchain) and Rust/Cargo in 
 the repository root:
 
 ```bash
-# Build all Lean programs & proofs and run the hygiene / axiom audit
-lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
+# Build all Lean programs & proofs
+lake build --wfail Percolator
 
-# Fresh independent kernel check of Percolator.Core.Check via leanchecker
+# The axioms of every declaration, and a proof for every sentence of the pages
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
+
+# Fresh independent kernel check of Percolator.Core.Proofs.Program via leanchecker
 ./scripts/check-kernel.sh
 
-# Check module reachability, certified ELF pins, and doc anchors
+# Check module reachability, the lean-svm pin, and doc anchors
 python3 -B scripts/check_orphans.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
-# Compile & --certify all 11 ELFs, run LiteSVM suites + 137 Rust tests
+# Compile and --certify the 11 programs, then run the stories on LiteSVM
 ./scripts/build-and-test.sh
 
-# Verify built ELF digests against TypedCertifiedIndex pins
+# Compare the compiled programs with programs.json
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 ```
 
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for wire layouts, instruction formats, and build details.
