@@ -54,7 +54,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   let y ← positionAt i 30
   let v ← (fillCalc (← w i 60) (← w i 61) (← w i 62) (← w i 63) (← w i 64) (← w i 65) (← w i 9) m x y).run
   p o 0 v.book.long.contracts; p o 1 v.book.long.units; p o 2 v.book.short.contracts; p o 3 v.book.short.units
-  p o 4 v.book.pool.cash; p o 5 v.book.pool.insurance; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
+  p o 4 v.book.pool.cash; p o 5 v.book.pool.crossMarginBuffer; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
   p o 8 v.book.openLegs; p o 9 v.book.fees; p o 10 v.book.premium; p o 11 v.book.premiumSlot; p o 12 v.book.fundingOwed
   putPosition o 20 v.a; putPosition o 30 v.b
   p o 40 v.n.debt; p o 41 v.n.freed; p o 42 v.n.gets; p o 43 v.n.pays
@@ -149,7 +149,7 @@ def askLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     askOne acc firstT firstM run i
-    askLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    askLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
@@ -158,7 +158,7 @@ def stepLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     stepOne acc firstT firstM run i
-    stepLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    stepLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
@@ -171,7 +171,7 @@ def topLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     topOne acc firstT firstM run i
-    topLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    topLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
@@ -245,7 +245,7 @@ def askLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     askOne acc firstT firstM run i
-    askLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    askLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
@@ -254,7 +254,7 @@ def stepLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     stepOne acc firstT firstM run i
-    stepLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    stepLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
@@ -267,7 +267,7 @@ def topLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   else
     if i ≥ (← loadU64 run 16) then return ()
     topOne acc firstT firstM run i
-    topLoop (← AccountView.nextCursor acc) firstT firstM run (i + 1)
+    topLoop (← AccountView.nextPassed acc) firstT firstM run (i + 1)
 termination_by (16 - i).toNat
 decreasing_by exact PassedWalk.up h
 
