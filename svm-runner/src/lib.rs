@@ -2,6 +2,7 @@
 //! What always holds is proved (`Percolator/*/Audit`). These are spot checks, and they show how the calls look.
 #![cfg(test)]
 
+mod adapter_old_price_tests;
 mod amm;
 mod new_market;
 mod prop_amm_price_tests;
@@ -56,7 +57,7 @@ fn with_trailing_markets(mut ix: Instruction, mkts: &[Address]) -> Instruction {
     ix
 }
 
-const REW_SIZE: usize = 336;
+const REW_SIZE: usize = 328;
 const EPOCH_SIZE: usize = 96;
 const BID_SIZE: usize = 120;
 const PROP_AMM_SIZE: usize = 776;

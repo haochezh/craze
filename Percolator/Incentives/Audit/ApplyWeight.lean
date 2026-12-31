@@ -19,11 +19,15 @@ open LeanSVM LeanSVM.Verify
 svm_call ApplyWeight accounts WeightApplyAcc entry entry opcode 12 records cfg : IncentiveConfig, prop : GovProposal,
   applied : AppliedProposal, target : IncentiveTarget
 
-/-- A proposal never replaces one with a higher number (the last line of `Allowed`): the voters' later word stands. The
-number stays when the weight takes force. A veto sets it to 0 again, so an older passed proposal can be applied after
-the veto of a newer one. An equal number that is not 0 is the same proposal, which the mark stops; 0 stands both for
-nothing pending and for the realm's first proposal. A later passed proposal replaces one that is still pending, which
-then never takes force. -/
+/-- A proposal never replaces one with a higher number: the voters' later word stands. The number stays when the weight
+takes force. A veto sets it to 0 again, so an older passed proposal can be applied after the veto of a newer one. An
+equal number that is not 0 is the same proposal, which the mark stops; 0 stands both for nothing pending and for the
+realm's first proposal. A later passed proposal replaces one that is still pending, which then never takes force.
+
+One weight is not replaced while it waits: that of a target with no weight in force (the last line of `Allowed`). So
+the first weight of an added target waits untouched, and the veto of the proposal that added the target finds it. The
+record does not tell such a target from one that was cut to 0 and has a raise waiting, so that raise is not replaced
+either. -/
 def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   let c := d.cfg.before
   let p := d.prop.before
@@ -31,17 +35,18 @@ def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   let now := epochAt c d.c.slot
   let held := reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch
   let held' := reserved (inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now) p.newValue
-    (UInt64.ofNat (now + c.activationDelayEpochs.toNat))
+    (UInt64.ofNat (startAfter c now))
   d.Distinct ∧ d.metas.length = 6 ∧ d.ix.size = 1 ∧ d.sys.key = systemProgId ∧ d.cfg.writable ∧ d.applied.writable ∧
   d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧
   Passed d.cfg d.prop d.c.slot ∧
   AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.key) d.pid d.applied.key ∧
   Unused d.applied ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
-  applyDeadline c p < 2 ^ 64 ∧ now + c.activationDelayEpochs.toNat < 2 ^ 64 ∧
+  applyDeadline c p < 2 ^ 64 ∧ startAfter c now < 2 ^ 64 ∧
   p.actionKind = SET_WEIGHT ∧ p.newValue.toNat ≤ FULL ∧ d.target.writable ∧
   IsRecord d.target.old d.pid IncentiveTarget.size TARGET ∧ t.cfg = d.cfg.key ∧ d.target.key = p.targetKey ∧
-  held ≤ c.weightReserve.toNat ∧ c.weightReserve.toNat - held + held' ≤ FULL ∧ t.pendingPropId ≤ p.proposalId
+  held ≤ c.weightReserve.toNat ∧ c.weightReserve.toNat - held + held' ≤ FULL ∧ t.pendingPropId ≤ p.proposalId ∧
+  (t.activeWeight = 0 → t.pendingActivateEpoch.toNat ≤ now)
 
 def ApplyWeight.OnlyIf : Prop := ∀ d : ApplyWeight, d.ok → d.Allowed
 /-- That the payer can pay the rent is asked here only: a success shows that they paid. -/
@@ -58,7 +63,7 @@ def ApplyWeight.Marks : Prop := ∀ d : ApplyWeight, d.ok →
   d.applied.after.closeSlot.toNat = applyDeadline d.cfg.before d.prop.before ∧
   d.applied.after.payer = d.payer.key
 
-/-- A new weight takes force `activationDelayEpochs ≥ 1` epochs from now, and the reserve follows it. The record may
+/-- A new weight takes force after `activationDelayEpochs ≥ 1` whole epochs, and the reserve follows it. The record may
 then give another weight for the previous epoch than was in force in it. Nothing reads that: a pool takes the weight of
 its own epoch when it opens. -/
 def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
@@ -67,7 +72,7 @@ def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
   let t' := d.target.after
   let now := epochAt c d.c.slot
   t'.activeWeight = inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now ∧
-  t'.pendingWeight = d.prop.before.newValue ∧ t'.pendingActivateEpoch.toNat = now + c.activationDelayEpochs.toNat ∧
+  t'.pendingWeight = d.prop.before.newValue ∧ t'.pendingActivateEpoch.toNat = startAfter c now ∧
   t' = { t with activeWeight := t'.activeWeight, pendingWeight := t'.pendingWeight,
                 pendingActivateEpoch := t'.pendingActivateEpoch, pendingPropId := d.prop.before.proposalId } ∧
   d.cfg.after.weightReserve.toNat + reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch =

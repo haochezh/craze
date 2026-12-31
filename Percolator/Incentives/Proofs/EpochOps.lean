@@ -116,6 +116,12 @@ theorem rsv_of {pid : Pubkey} {c : Chain} {g k : Pubkey} (is : IsTarget pid c k)
     rsv pid c g k = reserved (targetAt c k).activeWeight (targetAt c k).pendingWeight
       (targetAt c k).pendingActivateEpoch := ite_eq_left ⟨is, mine⟩
 
+theorem cnt_of {pid : Pubkey} {c : Chain} {g k : Pubkey} (is : IsTarget pid c k) (mine : (targetAt c k).cfg = g) :
+    cnt pid c g k = 1 := ite_eq_left ⟨is, mine⟩
+
+theorem cnt_none {pid : Pubkey} {c : Chain} {g k : Pubkey} (none : ¬IsTarget pid c k) : cnt pid c g k = 0 :=
+  ite_eq_right fun h => none h.1
+
 theorem rsv_none {pid : Pubkey} {c : Chain} {g k : Pubkey} (none : ¬IsTarget pid c k) : rsv pid c g k = 0 :=
   ite_eq_right fun h => none h.1
 
@@ -128,7 +134,7 @@ theorem weight_le_reserved (c : Chain) (k : Pubkey) (e : Nat) :
 theorem init_epoch (d : Init) (h : d.ok) (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
   obtain ⟨data, marker, -, -, -, -, -, -, -, -, -, -, -, max, -, active, pending, -, count, -, weight, only⟩ :=
     init_effect d h
-  obtain ⟨-, -, -, -, -, record, -, -, -, -, -, -, -, most⟩ := init_onlyIf d h
+  obtain ⟨-, -, -, -, -, record, -, -, -, -, -, -, -, most, -⟩ := init_onlyIf d h
   have written := rec_written h record data marker
   have now : configAt d.committed d.cfg.key = d.cfg.after := by
     unfold configAt
@@ -198,7 +204,7 @@ theorem vetoRate_epoch (d : VetoRate) (h : d.ok) (inv : EpochInv d.pid d.c) : Ep
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
   refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using
     ne)) (rec_before record)
-    written.1 written.2 ?_ ?_ ?_ (fun r => ?_) inv
+    written.1 written.2 ?_ ?_ ?_ (fun r => ?_) (by rw [now, was, after]) inv
   · rw [now, was, after]
     exact SameSchedule.refl _
   · unfold wr
@@ -225,7 +231,7 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     rfl
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
   refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => ?_) (rec_before record)
-    written.1 written.2 ?_ ?_ ?_ (fun r => ?_) inv
+    written.1 written.2 ?_ ?_ ?_ (fun r => ?_) (by rw [now, was, after]) inv
   · by_cases mark : k = d.applied.key
     · subst mark
       exact quiet_new program new (by decide)
@@ -241,7 +247,8 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     unfold rateIn
     rw [now, was, current]
     have later : ¬(d.cfg.after.pendingMintActivateEpoch ≠ 0 ∧
-        d.cfg.after.pendingMintActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by omega
+        d.cfg.after.pendingMintActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by
+      unfold startAfter at activate; omega
     unfold inForce at activeEq ⊢
     rw [ite_eq_right later, activeEq]
   · rw [now]
@@ -351,6 +358,8 @@ theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.
       { slot := rfl, others := fun k a b => quiet_same (old_at k a b), was := .inl (rec_before cfgRecord),
         is := .inl midCfg, lamports := cfgAt ▸ written.2,
         active := fun _ => ⟨midCfg, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+        tally := by
+          rw [now_cfg, was_cfg, cnt_of (rec_before targetRecord) (was_target ▸ mine), cnt_of midTarget mine', cfgAfter]
         bounds := fun r => by
           rw [now_cfg, cfgAfter]
           exact r }
@@ -555,7 +564,9 @@ theorem addFirst_epoch (d : AddFirst) (program : d.pid ≠ systemProgId) (h : d.
   refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
   refine
     { slot := committed_slot d, others := ?_, was := .inr (rec_before record), is := cfg'.1, lamports := cfg'.2,
-      active := fun a => ?_, apart := ?_, target := ?_, book := ?_, bounds := fun r => by
+      active := fun a => ?_, apart := ?_, target := ?_, book := ?_, tally := by
+        rw [now, was, count, cnt_none apart.2.1, cnt_of made.1 (by rw [tnow, mine])]
+      bounds := fun r => by
         have max : d.cfg.after.maxTargets = d.cfg.before.maxTargets := by rw [cfgEq]
         rw [now]
         refine ⟨by rw [cfgEq]; exact r.1, by rw [max, count]; omega, max ▸ r.2.2⟩ }
@@ -604,6 +615,7 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
     have nonzero : d.target.after.pendingActivateEpoch ≠ 0 := fun zero => by
       rw [zero] at activate
       have : (0 : UInt64).toNat = 0 := rfl
+      unfold startAfter at activate
       omega
     by_cases more : (0 : UInt64) < d.prop.before.newValue
     · rw [ite_eq_left ⟨nonzero, more⟩]
@@ -617,6 +629,8 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
       active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+      tally := by
+        rw [now, was, count, cnt_none apart.2.1, cnt_of made.1 (by rw [tnow, mine])]
       bounds := fun r => by
         have max : d.cfg.after.maxTargets = d.cfg.before.maxTargets := by rw [cfgEq]
         have room := (addTarget_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -672,6 +686,8 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
       active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+      tally := by
+        rw [now, was, cnt_of (rec_before targetRecord) (twas ▸ mine), cnt_of twritten.1 mine', cfgEq]
       bounds := fun r => by
         rw [now, cfgEq]
         exact r }
@@ -694,12 +710,13 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
     unfold weightAt
     rw [tnow, twas, current]
     have later : ¬(d.target.after.pendingActivateEpoch ≠ 0 ∧
-        d.target.after.pendingActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by omega
+        d.target.after.pendingActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by
+      unfold startAfter at activate; omega
     show (inForce _ _ _ _).toNat = _
     unfold inForce at activeEq ⊢
     rw [ite_eq_right later, activeEq]
   · have at_ : d.target.after.pendingActivateEpoch =
-        UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat) := by
+        UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot)) := by
       rw [← activate, UInt64.ofNat_toNat]
     rw [← activeEq, ← pendingEq, ← at_] at fits
     refine ⟨?_, ?_⟩
@@ -749,6 +766,8 @@ theorem vetoWeight_epoch (d : VetoWeight) (h : d.ok) (inv : EpochInv d.pid d.c) 
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
       active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+      tally := by
+        rw [now, was, cnt_of (rec_before targetRecord) (twas ▸ mine), cnt_of twritten.1 mine', cfgEq]
       bounds := fun r => by
         rw [now, cfgEq]
         exact r }
@@ -802,6 +821,9 @@ theorem vetoAdd_epoch (d : VetoAdd) (program : d.pid ≠ systemProgId) (h : d.ok
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
       active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+      tally := by
+        rw [now, was, cnt_of (rec_before targetRecord) (twas ▸ mine), cnt_none (gone _ _)]
+        omega
       bounds := fun r => by
         have max : d.cfg.after.maxTargets = d.cfg.before.maxTargets := by rw [cfgEq]
         have le : d.cfg.before.targetCount.toNat ≤ d.cfg.before.maxTargets.toNat := r.2.1

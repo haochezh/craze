@@ -100,6 +100,8 @@ import Percolator.Incentives.Proofs.Twice
 import Percolator.Incentives.Proofs.Unknown
 import Percolator.Incentives.Proofs.VetoAdd
 import Percolator.Incentives.Proofs.VetoAddEffect
+import Percolator.Incentives.Proofs.VetoInTime
+import Percolator.Incentives.Proofs.TwoPeriods
 import Percolator.Incentives.Proofs.VetoAddWorks
 import Percolator.Incentives.Proofs.VetoRate
 import Percolator.Incentives.Proofs.VetoRateWorks
@@ -118,15 +120,20 @@ import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm
 import Percolator.Verify.ImplCheck.Reward
 import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Audit.Collect
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpoch
+import Percolator.Reward.Proofs.Market
+import Percolator.Reward.Proofs.CollectCall
+import Percolator.Reward.Proofs.CollectRun
+import Percolator.Reward.Proofs.CollectPromises
+import Percolator.Reward.Proofs.CollectWorks
 import Percolator.Reward.Proofs.StartEpochChecks
 import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.StartEpochPromises
 import Percolator.Reward.Proofs.StartEpochWitness
-import Percolator.Reward.Proofs.StartEpochAllowed
 import Percolator.Reward.Proofs.StartEpochWorks
-import Percolator.Reward.Proofs.StartEpochRealCore
+import Percolator.Reward.Proofs.CollectRealCore
 import Percolator.Reward.Proofs.ClaimArrives
 import Percolator.Reward.Proofs.ClaimArrivesStart
 import Percolator.Reward.Proofs.ClaimArrivesWitness
@@ -361,6 +368,7 @@ import Percolator.Core.Proofs.CrossMarginWorth
 import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.DeadSide
 import Percolator.Core.Proofs.EverybodyOutOne
+import Percolator.Core.Proofs.CloseAnytime
 import Percolator.Core.Proofs.EverybodyOut
 import Percolator.Core.Proofs.EverybodyOutDeadExample
 import Percolator.Core.Proofs.EverybodyOutDeadMarket
@@ -449,6 +457,7 @@ import Percolator.Core.Proofs.LentPortfolio
 import Percolator.Core.Proofs.LentSteps
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.LentArith
+import Percolator.Core.Proofs.FundingUnderTheCap
 import Percolator.Core.Proofs.QuickKeeperShown
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBooked
