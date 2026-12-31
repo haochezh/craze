@@ -29,11 +29,18 @@ async function run(work, link) {
 const rpc = () => (chain.cluster === 'local' ? `${API}/api/${net}/rpc` : RPC[net]);
 const byTime = (slug, at, link) => run(async () => { const c = await checkScore({ api: API, rpc: rpc(), net, chain, slug, at }); return () => show(c); }, link && `m=${slug}&t=${at}`);
 const byTx = (signature) => run(async () => { const t = await checkTransaction({ api: API, rpc: rpc(), net, chain, signature }); return () => show(t.score, t); }, `tx=${signature}`);
-$('#byTx').onsubmit = (e) => { e.preventDefault(); const s = $('#sig').value.trim().replace(/^.*\/tx\/|\?.*$/g, ''); if (!/^\w{60,90}$/.test(s)) box.textContent = 'That isn’t a transaction signature.'; else byTx(s); };
+const setTime = (m, t) => { $('#mk').value = m; $('#when').value = new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 19); };
+// Takes whatever gets pasted: a signature, a Solana explorer link, one of our own check links, or just the time from one.
+$('#byTx').onsubmit = (e) => {
+  e.preventDefault(); if (!chain) return; const v = $('#sig').value.trim(), p = new URLSearchParams(v.split('?')[1] ?? ''), s = p.get('tx') ?? v.split('?')[0].replace(/^.*\/tx\//, ''), time = /^\d{13}$/.test(v) ? v : p.get('t'), m = p.get('m') ?? $('#mk').value;
+  if (/^\w{60,90}$/.test(s)) return byTx(s);
+  if (/^\d{13}$/.test(time ?? '') && chain.markets[m]) { setTime(m, +time); return byTime(m, +time, true); }
+  turn++; box.textContent = 'That isn’t a transaction signature. It’s the long code of about 88 letters and numbers in a Solana explorer link. You can also paste a check link, or pick a market and a time.';
+};
 $('#byTime').onsubmit = (e) => { e.preventDefault(); const t = new Date($('#when').value).getTime(); if (!t) box.textContent = 'Pick a time.'; else byTime($('#mk').value, t, true); };
 try {
   const d = await (await fetch(`${API}/api/metas`, { cache: 'no-store' })).json(); chain = d.chains?.[net]; if (!chain) throw new Error();
   names = Object.fromEntries(d.metas.map((m) => [m.slug, m.name])); $('#mk').append(...d.metas.filter((m) => chain.markets[m.slug]).map((m) => el('option', { value: m.slug, textContent: m.name })));
-  const t = Number(q.get('t')) || Date.now() - 45e3, m = chain.markets[q.get('m')] ? q.get('m') : $('#mk').value; $('#mk').value = m; $('#when').value = new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 19);
+  const t = Number(q.get('t')) || Date.now() - 45e3, m = chain.markets[q.get('m')] ? q.get('m') : $('#mk').value; setTime(m, t);
   if (q.get('tx')) { $('#sig').value = q.get('tx'); byTx(q.get('tx')); } else byTime(m, t);
 } catch { box.textContent = 'Our server didn’t answer. Reload the page in a moment.'; }
