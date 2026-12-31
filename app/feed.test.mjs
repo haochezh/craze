@@ -27,6 +27,13 @@ test('without a fresh list Trending stops being scored', async () => {
   const o = {}, f = await make(o); await f.update(); o.down = true; const at = f.db.metas.trending.at;
   f.db.trending.at -= 2 * H; f.db.trending.tried = 0; await assert.rejects(f.update(), /no meta/); assert.equal(f.db.metas.trending.at, at);
 });
+test('wallets are counted for every coin before they limit a score, and old counts are kept when the count fails', async () => {
+  const asked = []; let broken = false, traders = 4000; const base = fake(), get = async (u) => { if (!u.includes('/pools/multi/')) { const d = await base(u); return Array.isArray(d) ? d.map((p) => ({ ...p, pairAddress: 'P' + p.baseToken.address })) : d; } if (broken) throw new Error('429'); const k = u.split('/').at(-1).split(','); asked.push(k.length); return { data: k.map((address) => ({ attributes: { address, transactions: { h24: { unique_traders: traders }, h1: { unique_traders: 400 } } } })) }; };
+  const f = await new Feed(join(await mkdtemp(join(tmpdir(), 'craze-')), 'h.json'), get).load(), go = async () => { await f.update(); await f.counting; }, t = () => f.db.metas.trending; await go(); assert.equal(t().v24, 7e6, 'nothing is limited before the first count'); await go(); await go();
+  assert.ok(f.db.wallets.ready); assert.equal(t().v24, 7e6, '4,000 wallets are plenty for $1 million'); assert.deepEqual(asked, [7], 'a fresh count is not asked for again, nor are coins with no liquidity');
+  traders = 10; for (const p of Object.values(f.db.wallets.pools)) p.asked -= 3e5; await go(); await go(); assert.equal(t().v24, 7 * 5000);
+  broken = true; for (const p of Object.values(f.db.wallets.pools)) p.asked -= 3e5; await go(); await go(); assert.equal(t().v24, 7 * 5000); f.db.wallets.at -= 4 * H; const at = t().at; await assert.rejects(f.update(), /no meta/); assert.equal(t().at, at);
+});
 test('keeps every minute of the last day and every ten minutes of the last week', () => {
   const now = Date.now(), M = 6e4, D = 1440; let h = []; const at = (t) => { h.push([t, 50]); h = remember(h, t); };
   for (let i = 9 * D; i >= 0; i--) at(now - i * M);

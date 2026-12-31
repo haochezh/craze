@@ -1,5 +1,5 @@
 -- The money rules CRAZE adds on top of Percolator, and what is proved about them.
--- These are models of `fillPrice` in app/chain.mjs and of `cappedVolume` and `step` in app/score.mjs, over whole numbers.
+-- These are models of `fillPrice` in app/chain.mjs and of `counted` and `step` in app/score.mjs, over whole numbers.
 -- Cases.antt holds prices worked out by the real JavaScript, and checks that these models give the same answers.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use leb
@@ -57,7 +57,15 @@ no_free_round_trip bps mark live =
   let s = sell_is_fair_to_house bps mark live in
   omega (b.0, s.0)
 
--- One coin's counted volume: never more than 40% of everything traded in its meta.
+-- A coin's volume is only believed up to `each` dollars for every wallet that traded it, however much they trade back and forth.
+unfoldable pub believed : ℕ → ℕ → ℕ → ℕ
+believed each volume wallets = smaller volume (wallets * each)
+
+pub believed_is_limited : (each volume wallets : ℕ) → (believed each volume wallets ≤ volume) × (believed each volume wallets ≤ wallets * each)
+unfolding believed
+believed_is_limited each volume wallets = smaller_is volume (wallets * each)
+
+-- One coin's counted volume: never more than 40% of what is believed in its whole meta.
 unfoldable pub counted : ℕ → ℕ → ℕ
 counted volume total = smaller volume (total * 40 / 100)
 

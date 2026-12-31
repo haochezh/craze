@@ -75,9 +75,9 @@ heat   = 20 × log10(last hour × 24 ÷ 24h volume)   −15 to +15
 score  = volume + heat                             0 to 100
 ```
 
-One coin counts for at most 40% of its meta, and the score moves at most 3 points a minute. News and searches never change it.
+**A few wallets can't fake a meta.** A coin's volume counts for at most $500 per wallet that traded it, with wallet counts from GeckoTerminal. Five wallets trading ten coins back and forth count for $25,000 at most, whether they trade $50,000 or $5 million. After that, one coin counts for at most 40% of its meta, and the score moves at most 3 points a minute. News and searches never change it.
 
-**Anyone can recalculate it.** Every score is saved with the volume of each coin behind it. A fingerprint of that record goes on Solana in the same transaction as the price, and in each fill, so a saved volume can't be changed later without it showing. [Check a score](https://craze.fun/check) works from the signature of a fill, a liquidation or a price update. DexScreener doesn't publish old readings, so what it reported at that second can't be looked up afterwards.
+**Anyone can recalculate it.** Every score is saved with the volume and wallets of each coin behind it. A fingerprint of that record goes on Solana in the same transaction as the price, and in each fill, so a saved volume can't be changed later without it showing. [Check a score](https://craze.fun/check) works from the signature of a fill, a liquidation or a price update. DexScreener doesn't publish old readings, so what it reported at that second can't be looked up afterwards.
 
 ### A trade
 
@@ -107,6 +107,7 @@ Percolator's own rules are proved in Lean by its authors. Those proofs cover [th
 |---|---|
 | `buy_is_fair_to_house`, `sell_is_fair_to_house` | An opening trade is never quoted better than the on-chain price or the live score |
 | `no_free_round_trip` | At any one moment the selling price is below the buying price |
+| `believed_is_limited` | A coin never counts for more than its limit per wallet |
 | `counted_is_capped` | One coin never counts for more than 40% of its meta |
 | `moved_is_slow`, `moved_stays_in_range` | A score moves by at most its limit per step and never leaves 0 to 100 |
 

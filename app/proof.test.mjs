@@ -15,7 +15,7 @@ import { rpc } from './local.mjs';
 import { checkRecord, checkScore, checkTransaction, memo, readMemo } from './proof.mjs';
 import { RULES } from './score.mjs';
 import { setup } from './setup.mjs';
-const dir = () => mkdtemp(join(tmpdir(), 'craze-')), coins = (v, n = 6) => Array.from({ length: n }, (_, i) => [`mint${i}pump`, `pool${i}`, v * (i + 1) * 1.1, v * (i + 1) / 20.7]);
+const dir = () => mkdtemp(join(tmpdir(), 'craze-')), coins = (v, n = 6) => Array.from({ length: n }, (_, i) => [`mint${i}pump`, `pool${i}`, v * (i + 1) * 1.1, v * (i + 1) / 20.7, 900 - 100 * i, 40]);
 const record = (market, at, v, before = null) => ({ market, at, score: 0, before, last: before == null ? null : at - 2e4, rules: RULES, coins: coins(v) });
 const { recalculate } = await import('./proof.mjs'), scored = (r) => ({ ...r, score: recalculate(r).score });
 

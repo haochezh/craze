@@ -16,7 +16,7 @@ export const art = (u) => { try { const x = new URL(u); return x.origin === 'htt
 const TRENDS = { name: 'Trending Today', about: 'Pump.fun coins trending in the last 24 hours' };
 const RETIRED = ['new-runners'];
 const TRENDING = ['duration=24h&page=1', 'duration=24h&page=2', 'duration=24h&page=3', 'duration=1h&page=1'].map((q) => `https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?${q}`);
-const TOKENS = 'https://api.dexscreener.com/tokens/v1/solana', SEARCH = 'https://api.dexscreener.com/latest/dex/search?q=', MIN_LIQUIDITY = 10_000;
+const POOLS = 'https://api.geckoterminal.com/api/v2/networks/solana/pools/multi', TOKENS = 'https://api.dexscreener.com/tokens/v1/solana', SEARCH = 'https://api.dexscreener.com/latest/dex/search?q=', MIN_LIQUIDITY = 10_000;
 
 /** Every minute of the last day, then one point every ten minutes back to a week. */
 export const DAYS = 7;
@@ -53,8 +53,23 @@ export class Feed {
     const calls = []; for (let i = 0; i < list.mints.length; i += 30) calls.push(this.get(`${TOKENS}/${list.mints.slice(i, i + 30).join(',')}`));
     return (await Promise.all(calls)).flat();
   }
+  /** How many different wallets traded each coin, from GeckoTerminal, 30 coins at a time so its limit is never reached. New coins go first. */
+  async count(now) {
+    const w = this.db.wallets, due = Object.entries(w.pools).filter(([, p]) => now - p.asked > 4 * MIN).sort(([, a], [, b]) => a.asked - b.asked || b.v - a.v).slice(0, 30); if (!due.length) return;
+    const { data } = await this.get(`${POOLS}/${due.map(([k]) => k).join(',')}`), got = new Map((data ?? []).map((x) => [x.attributes?.address, x.attributes?.transactions])), n = (x) => (Number.isSafeInteger(x) && x > 0 ? x : 0);
+    if (!got.size) throw new Error('no wallet counts came back');
+    for (const [k, p] of due) { const t = got.get(k); p.asked = now; if (t) Object.assign(p, { h24: n(t.h24?.unique_traders), h1: n(t.h1?.unique_traders) }); }
+    w.at = now; w.ready ||= Object.values(w.pools).every((p) => p.asked);
+  }
+  /** The wallets behind a coin, 0 if not known yet. Null until every coin was counted once, so that starting up moves no score. */
+  wallets(c, now) {
+    const w = this.db.wallets, v = c.volume?.h24 || 0, k = c.pairAddress; if (k && v > RULES.perWallet) Object.assign(w.pools[k] ||= { asked: 0, h24: 0, h1: 0 }, { seen: now, v });
+    return w.ready ? { h24: w.pools[k]?.h24 ?? 0, h1: w.pools[k]?.h1 ?? 0 } : null;
+  }
   async update(keep = []) {
-    const now = Date.now(), { db } = this;
+    const now = Date.now(), { db } = this, w = db.wallets ||= { at: now, ready: false, pools: {} };
+    for (const k in w.pools) if (now - w.pools[k].seen > DAY) delete w.pools[k];
+    this.counting ||= this.count(now).catch((e) => console.error('wallets', e.message)).finally(() => { this.counting = null; }); // used from the next reading on
     for (const m of await this.get(`${API}/trending/v1`)) (db.metas[m.slug] ||= { slug: m.slug, hist: [] }).seen = now;
     for (const slug of ['trending', ...Object.keys(THEMES)]) (db.metas[slug] ||= { slug, hist: [] }).seen = now;
     for (const slug of keep) (db.metas[slug] ||= { slug, hist: [] }).seen = now; // a market with money in it is never dropped
@@ -63,9 +78,10 @@ export class Feed {
     let ok = 0; const records = [];
     for (let i = 0; i < all.length; i += 5) await Promise.all(all.slice(i, i + 5).map(async (m) => {
       try {
-        const t = m.slug === 'trending' ? TRENDS : Object.hasOwn(THEMES, m.slug) && THEMES[m.slug], d = t ? { name: t.name, description: t.about, pairs: await (t === TRENDS ? this.trendingPairs(now) : this.themePairs(m.slug, now)) } : await this.get(`${API}/meta/v1/${encodeURIComponent(m.slug)}`), coins = pumpPairs(d.pairs);
+        const t = m.slug === 'trending' ? TRENDS : Object.hasOwn(THEMES, m.slug) && THEMES[m.slug], d = t ? { name: t.name, description: t.about, pairs: await (t === TRENDS ? this.trendingPairs(now) : this.themePairs(m.slug, now)) } : await this.get(`${API}/meta/v1/${encodeURIComponent(m.slug)}`), coins = pumpPairs(d.pairs).map((c) => ({ ...c, wallets: this.wallets(c, now) }));
+        if (w.ready && now - w.at > 3 * 60 * MIN) throw new Error('no fresh wallet counts');
         const v24 = cappedVolume(coins, 'h24'), v1 = cappedVolume(coins, 'h1'), r = rawScore(v24, v1), before = now - (m.at || 0) < 10 * MIN ? m.score : null, last = m.at ?? null, score = step(before, r.score, (now - m.at) / MIN);
-        if (coins.length >= RULES.minCoins || keep.includes(m.slug)) records.push({ market: m.slug, at: now, score, before, last, rules: RULES, coins: coins.map((c) => [c.baseToken.address, c.pairAddress ?? null, c.volume?.h24 || 0, c.volume?.h1 || 0]) });
+        if (coins.length >= RULES.minCoins || keep.includes(m.slug)) records.push({ market: m.slug, at: now, score, before, last, rules: RULES, coins: coins.map((c) => [c.baseToken.address, c.pairAddress ?? null, c.volume?.h24 || 0, c.volume?.h1 || 0, ...(c.wallets ? [c.wallets.h24, c.wallets.h1] : [])]) });
         Object.assign(m, { name: d.name, about: d.description, at: now, score, base: r.base, heat: r.heat, target: r.score, v24, v1, share: topShare(coins), coins: coins.length,
           top: coins.sort((a, b) => (b.volume?.h24 || 0) - (a.volume?.h24 || 0)).slice(0, 12).map((c) => ({ symbol: c.baseToken.symbol, name: c.baseToken.name, mint: c.baseToken.address, v24: c.volume?.h24 || 0, v1: c.volume?.h1 || 0, cap: c.marketCap ?? null, change: c.priceChange?.h24 ?? null, born: c.pairCreatedAt ?? null, img: art(c.info?.imageUrl) })) });
         const point = [now, +score.toFixed(2), +r.base.toFixed(2), +r.heat.toFixed(2)], end = m.hist.at(-1), prior = m.hist.at(-2);

@@ -2,7 +2,7 @@
 // `npm run check`. Every reading is saved with each coin's volume. Its fingerprint goes on Solana in the same transaction as
 // the price it set, and every fingerprint includes the one before it.
 import bs58 from 'bs58';
-import { cappedVolume, rawScore, step } from './score.mjs';
+import { counted, rawScore, step } from './score.mjs';
 export const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', FIRST = '0'.repeat(64);
 export const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 /** A reading's fingerprint: the one before it, the time, and the fingerprint of each market's record. */
@@ -13,8 +13,8 @@ export const readMemo = (s) => { const m = /^craze (\d{13}) ([0-9a-f]{64})(?: (\
 
 /** The score, worked out again from the volumes in a record, with every number on the way. */
 export function recalculate({ coins, rules, before, last, at }) {
-  const list = coins.map(([, , h24, h1]) => ({ volume: { h24, h1 } })), v24 = cappedVolume(list, 'h24', rules), v1 = cappedVolume(list, 'h1', rules), raw = rawScore(v24, v1, rules);
-  return { v24, v1, ...raw, target: raw.score, score: step(before, raw.score, before == null ? 1 : (at - last) / 6e4, rules) };
+  const list = coins.map(([, , h24, h1, w24, w1]) => ({ volume: { h24, h1 }, wallets: w24 == null ? null : { h24: w24, h1: w1 } })), day = counted(list, 'h24', rules), hour = counted(list, 'h1', rules), sum = (v) => v.reduce((a, b) => a + b, 0), v24 = sum(day), v1 = sum(hour), raw = rawScore(v24, v1, rules);
+  return { day, hour, v24, v1, ...raw, target: raw.score, score: step(before, raw.score, before == null ? 1 : (at - last) / 6e4, rules) };
 }
 /** Checks what the server sent: the maths, then the fingerprints up to the one that is on Solana. `text` is hashed exactly as it came. */
 export async function checkRecord({ text, hashes, prev, at, head, links = [] }) {

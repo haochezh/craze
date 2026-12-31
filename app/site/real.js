@@ -10,9 +10,9 @@ const simulated = () => chain()?.cluster === 'local';
 const short = a => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const explorer = sig => sig && !simulated() ? `https://explorer.solana.com/tx/${encodeURIComponent(sig)}${R.net === 'devnet' ? '?cluster=devnet' : ''}` : null;
 
-export function toast(text, { bad, href } = {}) {
+export function toast(text, { bad, href, tx } = {}) {
   let box = $('.toasts'); if (!box) document.body.append(box = el('div', { className: 'toasts' })); box.setAttribute('role', 'status');
-  const n = el('p', { className: bad ? 'bad' : '' }, text, ...(href ? [' ', el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: 'See it on Solana' })] : [])); box.append(n); setTimeout(() => { n.classList.add('gone'); setTimeout(() => n.remove(), 400); }, bad ? 9e3 : 6e3);
+  const n = el('p', { className: bad ? 'bad' : '' }, text, ...(href ? [' ', el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: 'See it on Solana' })] : []), ...(tx && R.net === 'devnet' ? [' ', el('a', { href: `/check?tx=${tx}`, target: '_blank', rel: 'noopener', textContent: 'Check the price' })] : [])); box.append(n); setTimeout(() => { n.classList.add('gone'); setTimeout(() => n.remove(), 400); }, bad ? 9e3 : 6e3);
 }
 // Entry scores are kept per network and per wallet: the same wallet can be long on one and short on the other.
 const book = () => `craze-entries-${R.net}-${R.me.address}`;
@@ -51,13 +51,13 @@ export const real = {
   async open(m, { side, coll, lev }) {
     const mine = turn, c = chain(); const free = num(R.acct.free); if (coll > free) throw new Error(`You have ${usd(free)} free to trade.`);
     const notional = BigInt(Math.round(coll * lev * L)), r = await (await wallet()).trade(c, { slug: m.slug, side, notional, seen: m.score, n: R.acct.n }), qty = Number(r.qty), link = explorer(r.signature); if (mine !== turn) return ''; const old = R.entries[m.slug];
-    R.entries[m.slug] = old?.side === side ? { side, qty: old.qty + qty, entry: (old.entry * old.qty + r.price * qty) / (old.qty + qty) } : { side, qty, entry: r.price }; if (R.acct.positions.some(p => p.slug === m.slug) && !old) delete R.entries[m.slug]; saveEntries();
-    toast(`${side === 'long' ? 'Long' : 'Short'} ${tick(m)} from ${r.price.toFixed(2)}.`, { href: link }); await sync(); return '';
+    R.entries[m.slug] = old?.side === side ? { side, qty: old.qty + qty, entry: (old.entry * old.qty + r.price * qty) / (old.qty + qty), tx: r.signature } : { side, qty, entry: r.price, tx: r.signature }; if (R.acct.positions.some(p => p.slug === m.slug) && !old) delete R.entries[m.slug]; saveEntries();
+    toast(`${side === 'long' ? 'Long' : 'Short'} ${tick(m)} from ${r.price.toFixed(2)}.`, { href: link, tx: r.signature }); await sync(); return '';
   },
 };
-export const positions = () => (R.acct?.positions ?? []).map(p => { const e = R.entries[p.slug], q = Number(p.qty) / L, m = S.data.metas.find(x => x.slug === p.slug), k = e?.entry ?? null; return { ...p, name: m ? tick(m) : p.slug, entry: k, size: num(p.size), gain: k == null ? num(p.unsettled) : q * (p.price - k) * (p.side === 'long' ? 1 : -1) }; }); // quantity × score is money
+export const positions = () => (R.acct?.positions ?? []).map(p => { const e = R.entries[p.slug], q = Number(p.qty) / L, m = S.data.metas.find(x => x.slug === p.slug), k = e?.entry ?? null; return { ...p, name: m ? tick(m) : p.slug, entry: k, tx: e?.tx ?? null, size: num(p.size), gain: k == null ? num(p.unsettled) : q * (p.price - k) * (p.side === 'long' ? 1 : -1) }; }); // quantity × score is money
 export async function closeReal(p) {
-  try { const r = await (await wallet()).trade(chain(), { slug: p.slug, side: p.side, close: true, qty: p.qty, seen: p.price, n: R.acct.n }); toast(`Closed ${p.name} at ${r.price.toFixed(2)}.`, { href: explorer(r.signature) }); } catch (e) { toast(e.message, { bad: true }); } await sync();
+  try { const r = await (await wallet()).trade(chain(), { slug: p.slug, side: p.side, close: true, qty: p.qty, seen: p.price, n: R.acct.n }); toast(`Closed ${p.name} at ${r.price.toFixed(2)}.`, { href: explorer(r.signature), tx: r.signature }); } catch (e) { toast(e.message, { bad: true }); } await sync();
 }
 
 // ------------------------------------------------------------------ dialogs

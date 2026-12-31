@@ -1,6 +1,7 @@
 import { $, el, dots, S, live, choose, start, failed, onChange, refresh, liveChart, keyed, shown, stats, statsHTML, wireRange, ticket, trends, ago, out, pic, stack, tick, kind, change, hint, pcText, dir, money, usd, stale } from '/core.js';
-import { R, NAME, real, begin, setNet, lastNet, positions, closeReal, openAccount, openConnect, label, chain } from '/real.js';
-$('#stats').innerHTML = statsHTML; wireRange($('#stats')); liveChart($('#chart')); const order = ticket($('#ticket'), { real });
+import { R, NAME, real, begin, setNet, lastNet, positions, closeReal, openAccount, openConnect, label, chain, toast } from '/real.js';
+import { verify } from '/verify.js';
+$('#stats').innerHTML = statsHTML; wireRange($('#stats')); liveChart($('#chart')); const order = ticket($('#ticket'), { real }); verify($('#ticket'));
 S.lines = m => positions().filter(p => p.slug === m.slug && p.entry);
 
 /* ---------- views ---------- */
@@ -19,7 +20,8 @@ onChange(() => {
 });
 
 /* ---------- trade ---------- */
-const coinRow = c => { const n = el('div', { className: 'coin' }); n.append(el('b', {}, pic(c, 26), el('span')), el('span', { className: 'nm' }), el('span'), el('span'), el('span'), el('span')); return n; };
+const copyCA = async c => { try { await navigator.clipboard.writeText(c.mint); toast(`Copied ${c.symbol}’s CA: ${c.mint.slice(0, 4)}…${c.mint.slice(-4)}`); } catch { toast(`Your browser blocked copying. ${c.symbol}’s CA is ${c.mint}`, { bad: true }); } };
+const coinRow = c => { const n = el('button', { type: 'button', className: 'coin', title: `Copy CA: ${c.mint}`, onclick: () => copyCA(c) }); n.append(el('b', {}, pic(c, 26), el('span')), el('span', { className: 'nm' }), el('span'), el('span'), el('span'), el('span')); return n; };
 const age = t => t ? ago(t) : '–';
 const coinFill = (n, c) => { const [a, b, v, cap, ch, born] = n.children; a.lastChild.textContent = c.symbol; b.textContent = c.name ?? ''; v.textContent = money(c.v24); cap.textContent = c.cap ? money(c.cap) : '–'; ch.textContent = c.change == null ? '–' : pcText(c.change); ch.className = c.change == null ? '' : dir(c.change); born.textContent = age(c.born); };
 const HEAD = () => el('div', { className: 'coin hd mono' }, ...['Coin', '', '24h volume', 'Market cap', '24h', 'Age'].map(t => el('span', { textContent: t })));
@@ -29,13 +31,13 @@ const closing = new Set();
 onChange(m => {
   keyed($('#list'), live(), q => q.slug, q => { const b = el('button', { type: 'button', onclick: () => choose(q.slug) }, el('i', { textContent: tick(q) }), el('span', { className: 'n' }), el('em'), el('small')); $('.n', b).dataset.live = q.slug; return b; },
     (n, q) => { const c = change(q); n.setAttribute('aria-pressed', q.slug === m.slug); dots($('.n', n), shown(q).toFixed(1)); $('em', n).style.setProperty('--w', `${q.score}%`); $('small', n).textContent = pcText(c.pc); $('small', n).className = dir(c.pc); });
-  stats($('#stats'), m); $('#hint').textContent = hint(m); $('#ck').href = `/check?m=${m.slug}`; $('#ck').hidden = !S.data.chains?.devnet?.markets[m.slug];
+  stats($('#stats'), m); $('#hint').textContent = hint(m);
   $('#coinT').textContent = `Top ${tick(m)} coins`; coins($('#coins'), m.top);
-  const list = positions().map(p => ({ id: `${R.net}-${p.slug}`, p, side: p.side, name: p.name, sub: `${usd(p.size)} position`, entry: p.entry, now: p.price, gain: p.gain, liq: p.liquidation }));
+  const list = positions().map(p => ({ id: `${R.net}-${p.slug}`, p, side: p.side, name: p.name, sub: `${usd(p.size)} position`, entry: p.entry, now: p.price, gain: p.gain, liq: p.liquidation, tx: R.net === 'devnet' ? p.tx : null }));
   if (!list.length) { $('#pos').replaceChildren(el('p', { textContent: R.me ? `No positions open on ${R.net}.` : `Connect a wallet or play as a guest to trade on ${R.net}.` })); return; }
   if ($('#pos>p')) $('#pos').replaceChildren();
   keyed($('#pos'), list, x => x.id, () => el('article', {}, cell(''), cell('Entry'), cell('Now'), cell(''), el('button', { type: 'button', className: 'pill', textContent: 'Close' })), (n, x) => {
-    const [a, b, c, d, btn] = n.children; a.firstChild.textContent = `${x.side === 'long' ? 'Long' : 'Short'} ${x.name}`; a.firstChild.className = x.side === 'long' ? 'up' : 'down'; a.lastChild.textContent = x.sub; b.firstChild.textContent = x.entry ? x.entry.toFixed(2) : '–'; if (x.liq != null) b.lastChild.textContent = x.liq > 1 && x.liq < 100 ? `Entry · liq ${x.liq.toFixed(1)}` : 'Entry';
+    const [a, b, c, d, btn] = n.children; a.firstChild.textContent = `${x.side === 'long' ? 'Long' : 'Short'} ${x.name}`; a.firstChild.className = x.side === 'long' ? 'up' : 'down'; a.children[1].textContent = x.sub; b.firstChild.textContent = x.entry ? x.entry.toFixed(2) : '–'; if (x.liq != null) b.lastChild.textContent = x.liq > 1 && x.liq < 100 ? `Entry · liq ${x.liq.toFixed(1)}` : 'Entry'; let ck = $('.ckf', b.parentNode); if (x.tx && !ck) a.append(ck = el('a', { className: 'ckf', textContent: 'Check this fill' })); if (ck) { ck.hidden = !x.tx; ck.href = `/check?tx=${x.tx}`; }
     c.firstChild.textContent = x.now ? x.now.toFixed(2) : '–'; d.firstChild.textContent = `${x.gain > 0 ? '+' : ''}${usd(x.gain)}`; d.firstChild.className = x.gain < 0 ? 'down' : 'up'; d.lastChild.textContent = 'Profit or loss';
     btn.disabled = closing.has(x.id); btn.textContent = closing.has(x.id) ? 'Closing' : 'Close'; btn.onclick = async () => { closing.add(x.id); refresh(); await closeReal(x.p); closing.delete(x.id); refresh(); };
   });
