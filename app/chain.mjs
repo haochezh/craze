@@ -1,11 +1,16 @@
 // The house side of CRAZE on Percolator: posts prices, quotes and countersigns trades, and liquidates.
 import { randomUUID } from 'node:crypto';
-import { ComputeBudgetProgram, PublicKey, Transaction } from '@solana/web3.js';
+import { ComputeBudgetProgram, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 import * as c from 'craze-sdk';
+import { MEMO, memo } from './proof.mjs';
 export const LIMITS = { spreadBps: 15n, moveBps: 25n, exposure: 1n, minTrade: 5_000_000n, maxTrade: 100_000_000n, minScore: 5, quoteMs: 25_000, quietBps: 5n };
 /** Money is in millionths of a dollar, as USDC counts it. */
 export const dollars = (x) => `$${(Number(x) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const BPS = 10_000n, abs = (x) => (x < 0n ? -x : x), max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
+/** Bytes a transaction takes on the wire, or more than fits. */
+const size = (tx) => { try { return tx.serialize({ requireAllSignatures: false }).length; } catch { return Infinity; } };
+/** The fingerprint of the saved scores a price came from, written next to it on Solana. */
+const stamped = (stamp, mark) => (stamp?.head ? [new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [], data: Buffer.from(memo(stamp, mark)) })] : []);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const CLAIM = 1_000_000_000n; // test dollars a wallet can have for free
 export class Refused extends Error {}
@@ -25,9 +30,9 @@ export function fillPrice({ side, close, mark, live, market, limits = LIMITS }) 
 }
 
 export class Exchange {
-  /** `bank` is the key that makes test dollars. Real money has none. */
-  constructor({ connection, program, deployment, house, oracle, keeper, bank = null, live, limits = {} }) {
-    Object.assign(this, { connection, program: new PublicKey(program), house, oracle, keeper, bank, live, limits: { ...LIMITS, ...limits } });
+  /** `bank` is the key that makes test dollars. Real money has none. `live(slug)` gives { score, at, head }, and `posted` hears about every price update. */
+  constructor({ connection, program, deployment, house, oracle, keeper, bank = null, live, posted = null, limits = {} }) {
+    Object.assign(this, { connection, program: new PublicKey(program), house, oracle, keeper, bank, live, posted, limits: { ...LIMITS, ...limits } });
     this.dex = new PublicKey(deployment.dex); this.mint = new PublicKey(deployment.mint); this.cluster = deployment.cluster; this.quotes = new Map(); this.busy = false;
     this.keeperPortfolio = new PublicKey(deployment.keeperPortfolio);
     this.markets = deployment.markets.map((m) => ({ slug: m.slug, key: new PublicKey(m.market), house: new PublicKey(m.house) }));
@@ -49,24 +54,24 @@ export class Exchange {
     for (let i = 0; i < 40; i++) {
       const s = (await this.connection.getSignatureStatuses([signature])).value[0];
       if (s?.err) throw Object.assign(new Error('failed'), { transactionError: s.err, signature });
-      if (s && s.confirmationStatus !== 'processed') return signature;
+      if (s && s.confirmationStatus !== 'processed') { this.landed = s.slot ?? null; return signature; }
       await wait(750);
     }
     throw Object.assign(new Refused('Solana has not confirmed this yet. Check your account before trying again.'), { signature });
   }
   /** One transaction moves every market a step toward its live score. Quiet markets are touched about once a minute to stay fresh. */
   async pushPrices() {
-    const ixs = []; let behind = false;
+    const ixs = [], goes = []; let behind = false, stamp = null;
     for (const m of this.markets) {
       const s = this.state.get(m.slug), live = this.live(m.slug);
       if (!s || s.status !== 'active' || !live) continue; // no live score: say nothing, and let the engine's staleness rule protect traders
       const since = this.slot - s.lastUpdate, goal = toPrice(Math.max(1, live.score)), next = c.stepToward(s.price, goal, s.maxMoveBps, 2n < since ? 2n : since);
       const far = abs(goal - s.price) * BPS > s.price * this.limits.quietBps; // a change under 0.05% waits, because every update costs a fee
       if (far && next !== goal) behind = true;
-      if (since > 0n && (far || since > 300n)) ixs.push(c.updateOracle(this.program, { market: m.key, oracle: this.oracle.publicKey, price: next }));
+      if (since > 0n && (far || since > 300n)) { stamp = live; goes.push([m.slug, Number(next) / 1e6]); ixs.push(c.updateOracle(this.program, { market: m.key, oracle: this.oracle.publicKey, price: next })); }
     }
     this.behind = behind; // one step per update is all Percolator allows, so the next one should come soon
-    for (let i = 0; i < ixs.length; i += 12) await this.send(ixs.slice(i, i + 12), [this.oracle], 60_000);
+    for (let i = 0; i < ixs.length; i += 12) { const signature = await this.send([...stamped(stamp), ...ixs.slice(i, i + 12)], [this.oracle], 80_000); if (stamp?.head) await this.posted?.({ signature, slot: this.landed, n: stamp.n, prices: Object.fromEntries(goes.slice(i, i + 12)) }); }
     return ixs.length;
   }
   async account(owner) {
@@ -98,7 +103,7 @@ export class Exchange {
     await this.refresh();
     const user = await this.account(owner), s = this.state.get(slug), held = user.legs.find((l) => l.market.equals(m.key) && l.side !== 'flat');
     if (!user.exists) throw new Refused('Deposit some USDC first.');
-    const price = this.price(slug, side, close); let qty;
+    const price = this.price(slug, side, close), stamp = this.live(slug); let qty;
     if (close) {
       qty = held?.side === side ? c.contracts(held, s) : 0n;
       if (!qty) throw new Refused('That position is already closed.');
@@ -114,8 +119,9 @@ export class Exchange {
     }
     const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
     const house = { key: m.house, owner: this.house.publicKey, legs: s.house.legs };
-    const tx = new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(ComputeBudgetProgram.setComputeUnitLimit({ units: 120_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 20_000 }),
-      ...c.tradeWithHouse(this.program, { dex: this.dex, market: m.key, marketId: s.id, user, house, side, close, qty, price }));
+    const write = (note) => new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(ComputeBudgetProgram.setComputeUnitLimit({ units: 120_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 20_000 }),
+      ...note, ...c.tradeWithHouse(this.program, { dex: this.dex, market: m.key, marketId: s.id, user, house, side, close, qty, price }));
+    let tx = write(stamped(stamp, s.price)); if (size(tx) > 1232) tx = write([]); // with positions in many markets there is no room for the fingerprint, which is then found through the price updates
     const id = randomUUID(), now = Date.now();
     for (const [k, q] of this.quotes) if (q.until < now) this.quotes.delete(k);
     if (this.quotes.size > 5000) throw new Refused('Too busy right now. Try again in a moment.');

@@ -271,6 +271,7 @@ export function tradeWithHouse(program, { dex, market, marketId, user, house, si
     trade(program, { dex, market, marketId, buyer, seller, qty, price })];
 }
 const BUDGET = 'ComputeBudget111111111111111111111111111111';
+const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 /**
  * Reads a transaction the server prepared, so a wallet or a guest key never signs something it did not ask for.
  * Returns { buys, qty, price, market, onlyReduces } or throws. Opening a long and closing a short both buy.
@@ -280,6 +281,7 @@ export function readTrade(program, instructions, { owner, portfolio }) {
   for (const i of instructions) {
     const d = Buffer.from(i.data);
     if (i.programId.toBase58() === BUDGET) { if (d[0] === 3 && d.readBigUInt64LE(1) > 5_000_000n) throw new Error('This transaction pays an unusually high network fee.'); continue; }
+    if (i.programId.toBase58() === MEMO && !i.keys.length) continue; // a note, which can do nothing
     if (!i.programId.equals(program)) throw new Error('This transaction uses a program CRAZE does not need.');
     if (d[0] === 10 && d.length === 1) continue;
     const markets = i.keys.slice(5), lines = markets.map((m, j) => ({ market: m.pubkey, at: 1 + 18 * j }));

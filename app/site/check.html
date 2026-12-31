@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check a score · CRAZE</title>
+<meta name="description" content="Work out any craze score yourself, from the saved volume of every coin behind it.">
+<meta name="theme-color" content="#07070a">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@400..900&family=Geist+Mono:wght@400..600&family=Geist:wght@100..900&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar2"><a class="logo" href="/" aria-label="CRAZE home"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#f4f3ef" d="M5 0h4v4h-4zM10 0h4v4h-4zM0 5h4v4h-4zM0 10h4v4h-4zM0 15h4v4h-4zM5 20h4v4h-4zM10 20h4v4h-4zM15 20h4v4h-4z"/><path fill="#ff6b2c" d="M20 0h4v4h-4zM15 5h4v4h-4zM10 10h4v4h-4z"/></svg><span aria-hidden="true"><i>C</i><i>R</i><i>A</i><i>Z</i><i>E</i></span></a><div class="r"><a href="/">Home</a><a href="/docs">Docs</a><a class="pill ic" href="https://x.com/crazepercolator" target="_blank" rel="noopener" aria-label="CRAZE on X" title="@crazepercolator"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a><a class="pill w" href="/trade">Launch app</a></div></header>
+<main class="doc chk">
+<h1>Check a score</h1>
+<p class="big1">Work out any craze score yourself, including the one behind a fill or a liquidation.</p>
+<p>We save every score with the trading volume of each coin behind it. A fingerprint of that record goes on Solana in the same transaction as the price, so we can’t change it afterwards. This page takes the saved volumes and does the math again in your browser.</p>
+<form id="byTx"><label for="sig">Paste the signature of a trade, a liquidation or a price update</label><div class="row"><input id="sig" name="sig" autocomplete="off" spellcheck="false" placeholder="Transaction signature"><button class="pill w">Check</button></div></form>
+<form id="byTime"><label for="mk">Or pick a market and a time</label><div class="row"><select id="mk" aria-label="Market"></select><input id="when" type="datetime-local" step="1" aria-label="Time"><button class="pill">Check</button></div></form>
+<div id="out" role="status" aria-live="polite">Loading the latest score.</div>
+<h2>What this can’t show</h2>
+<p>The volumes come from DexScreener, which doesn’t publish old readings. So nobody can look up afterwards what it said at that second. You can compare a new score with DexScreener right away, and the trades behind any volume are public on Solana. We also choose which coins belong to a meta. The record lists every one we counted.</p>
+<p>You can run the same check without this site: <a href="https://github.com/haochezh/craze/blob/main/app/check.mjs" target="_blank" rel="noopener">the code is on GitHub</a>.</p>
+</main>
+<script type="module" src="/check.js"></script>
+</body></html>

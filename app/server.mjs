@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Connection, PublicKey } from '@solana/web3.js';
 import * as c from 'craze-sdk';
 import { RULES } from './score.mjs';
-import { DAYS, Feed, readJson } from './feed.mjs';
+import { DAYS, Feed, getJson, readJson } from './feed.mjs';
+import { Ledger } from './ledger.mjs';
 import { Trends } from './trends.mjs';
 import { Exchange, Refused } from './chain.mjs';
 import { GENESIS, MINT, PROGRAM, loadKeys, verifyProgram } from './setup.mjs';
@@ -14,16 +15,16 @@ import { headers } from './headers.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url)), site = join(root, 'site'), data = process.env.DATA_DIR || join(root, 'data');
 const PORT = process.env.PORT || 8101, NETWORKS = (process.env.NETWORKS || '').split(',').map((n) => n.trim()).filter(Boolean), proxied = process.env.TRUST_PROXY === '1', ipHeader = process.env.CLIENT_IP_HEADER?.toLowerCase();
-const feed = await new Feed(join(data, 'history.json')).load(), trends = await new Trends(join(data, 'trends.json')).load();
-const live = (slug) => { const m = feed.db.metas[slug]; return m && feed.isOpen(m) ? m : null; };
+const ledger = await new Ledger(join(data, 'scores')).load(), feed = await new Feed(join(data, 'history.json'), getJson, ledger).load(), trends = await new Trends(join(data, 'trends.json')).load();
+const live = (slug) => ledger.live(slug, RULES.minCoins); // only a score that is already saved can set a price or fill a trade
 
 // Each network is its own exchange with its own keys, markets and money. One failing never stops the other.
 const nets = new Map(), LOCAL = NETWORKS.includes('local');
 for (const n of NETWORKS) if (n !== 'local' && !GENESIS[n]) throw new Error('NETWORKS is a list of devnet and mainnet, or local on its own');
 if (LOCAL && (NETWORKS.length > 1 || process.env.RAILWAY_ENVIRONMENT)) throw new Error('local is only for this computer: a simulator must never be shown as devnet or mainnet');
 async function join1(net) {
-  const env = (k) => process.env[`${k}_${net.toUpperCase()}`]; let connection, exchange;
-  if (LOCAL) ({ exchange, connection } = await (await import('./local.mjs')).start({ feed, live }));
+  const posted = (a) => ledger.anchor({ net, ...a }).catch((e) => console.error(net, 'saving a price update', e.message)), env = (k) => process.env[`${k}_${net.toUpperCase()}`]; let connection, exchange;
+  if (LOCAL) ({ exchange, connection } = await (await import('./local.mjs')).start({ feed, live, posted }));
   else {
     const deployment = await readJson(join(root, 'deployments', `${net}.json`), null);
     if (!deployment) return console.log(`${net}: no exchange yet. Run: npm run setup -- --cluster ${net}`);
@@ -31,7 +32,7 @@ async function join1(net) {
     connection = new Connection(env('RPC_URL') || `https://api.${net === 'mainnet' ? 'mainnet-beta' : 'devnet'}.solana.com`, 'confirmed');
     await verifyProgram(connection, net);
     const most = env('MAX_TRADE_USD') || (net === 'devnet' ? 5000 : 0), { bank, ...keys } = await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') });
-    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...keys, bank: net === 'mainnet' ? null : bank, limits: most ? { maxTrade: BigInt(Math.round(most * 1e6)) } : {} }); // only play money can be handed out
+    exchange = new Exchange({ connection, deployment, program: deployment.program, live, posted, ...keys, bank: net === 'mainnet' ? null : bank, limits: most ? { maxTrade: BigInt(Math.round(most * 1e6)) } : {} }); // only play money can be handed out
   }
   const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)), rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) }; // in lamports
   nets.set(net, { exchange, connection, rent }); console.log(`${net}: open with ${exchange.markets.length} markets`);
@@ -44,8 +45,8 @@ const opening = async (net) => { try { await join1(net); } catch (e) { console.e
 // ------------------------------------------------------------------ what the site reads
 const DAY = 864e5, recent = (h) => h.filter((p) => Date.now() - p[0] < DAY), older = (h) => thin(h.filter((p) => Date.now() - p[0] >= DAY), 160).map((p) => p.slice(0, 2));
 const thin = (h, most = 240) => { const n = Math.ceil(h.length / most); return h.filter((_, i) => i % n === 0 || i === h.length - 1); };
-const chain = ({ exchange: x, rent }, net) => ({ net, cluster: x.cluster, program: x.program.toBase58(), dex: x.dex.toBase58(), mint: x.mint.toBase58(), test: !!x.bank, healthy: Date.now() - (x.healthy || 0) < 9e4, spreadBps: x.limits.spreadBps, minTrade: x.limits.minTrade, maxTrade: x.limits.maxTrade, rent,
-  markets: Object.fromEntries(x.markets.filter((m) => x.state.has(m.slug)).map((m) => { const s = x.state.get(m.slug); return [m.slug, { key: m.key.toBase58(), status: s.status, price: Number(s.price) / 1e6, imBps: s.imBps, mmBps: s.mmBps, feeBps: s.tradeFeeBps, open: c.notional(s.oiLong, s.price), room: x.room(m.slug) }]; })) });
+const chain = ({ exchange: x, rent }, net) => ({ net, cluster: x.cluster, program: x.program.toBase58(), dex: x.dex.toBase58(), mint: x.mint.toBase58(), test: !!x.bank, oracle: x.oracle.publicKey.toBase58(), house: x.house.publicKey.toBase58(), healthy: Date.now() - (x.healthy || 0) < 9e4, spreadBps: x.limits.spreadBps, minTrade: x.limits.minTrade, maxTrade: x.limits.maxTrade, rent,
+  markets: Object.fromEntries(x.markets.filter((m) => x.state.has(m.slug)).map((m) => { const s = x.state.get(m.slug); return [m.slug, { key: m.key.toBase58(), status: s.status, price: Number(s.price) / 1e6, imBps: s.imBps, mmBps: s.mmBps, feeBps: s.tradeFeeBps, maxMoveBps: s.maxMoveBps, open: c.notional(s.oiLong, s.price), room: x.room(m.slug) }]; })) });
 const chains = () => Object.fromEntries([...nets].map(([n, v]) => [n, chain(v, n)]));
 const metas = () => ({ since: feed.db.since, updated: feed.db.updated, now: Date.now(), rules: RULES, days: DAYS, chains: chains(), metas: feed.list().map(({ seen, hist, ...m }) => ({ ...m, open: feed.isOpen(m), stories: trends.db.metas[m.slug]?.stories ?? null, hist: thin(recent(hist)), old: older(hist) })) });
 const tick = () => ({ now: Date.now(), updated: feed.db.updated, chains: chains(), metas: feed.list().map((m) => ({ slug: m.slug, at: m.at, score: m.score, base: m.base, heat: m.heat, share: m.share, v24: m.v24, v1: m.v1, coins: m.coins, open: feed.isOpen(m) })) });
@@ -82,7 +83,7 @@ const POST = {
 };
 const listeners = new Set(), publish = () => { const s = `data: ${JSON.stringify(tick(), (_, v) => (typeof v === 'bigint' ? v.toString() : v))}\n\n`; for (const r of listeners) r.write(s); };
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const pages = { '/': 'index.html', '/trade': 'trade.html', '/docs': 'docs.html' };
+const pages = { '/': 'index.html', '/trade': 'trade.html', '/docs': 'docs.html', '/check': 'check.html' };
 const SAFE = headers(), origins = new Set((process.env.ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)); // other sites allowed to use this server
 
 http.createServer(async (req, res) => {
@@ -103,11 +104,19 @@ http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write('retry: 5000\n\n');
         listeners.add(res); return req.on('close', () => listeners.delete(res));
       }
+      const [, on, kind, slug] = /^\/api\/(devnet|mainnet)\/(record|prices)\/([\w-]{1,60})$/.exec(path) ?? [];
+      if (on && req.method === 'GET') {
+        if (limited(req, 4, 300)) return json(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
+        const q = new URL(req.url, 'http://x').searchParams, at = Number(q.get('at')), slot = Number(q.get('slot')); if (!Number.isSafeInteger(at) || at < 1e12 || at > Date.now() + 6e4) throw new Refused('Pick a time in the past.');
+        if (kind === 'prices') return json(res, 200, { prices: await ledger.prices(on, slug, slot, at) });
+        const found = await ledger.find(on, slug, at); return found ? json(res, 200, found) : json(res, 404, { error: 'We have no saved score for that market at that time.' });
+      }
       const [, net, what, who] = /^\/api\/(devnet|mainnet)\/(\w+)(?:\/(\w+))?$/.exec(path) ?? [];
       if (net) {
         const at = nets.get(net); if (!at) return json(res, 503, { error: `Trading on ${net} isn’t open yet.` });
         if (req.method === 'GET' && what === 'blockhash') return json(res, 200, await at.connection.getLatestBlockhash('confirmed'));
         if (req.method === 'GET' && what === 'account' && who) return json(res, 200, await account(at, key(who)));
+        if (LOCAL && req.method === 'POST' && what === 'rpc') { const b = await body(req); return json(res, 200, { result: at.connection.parsed(b.params[0]) }); } // the page reads real networks from Solana itself
         if (req.method === 'POST' && Object.hasOwn(POST, what) && !who) {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'Send JSON.' });
           return json(res, 200, await POST[what](at.exchange, await body(req)));

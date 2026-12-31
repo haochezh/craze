@@ -14,7 +14,7 @@ const share = async (page, to, { title, about, img = 'social.png', path, meta })
   if (!html.includes('</head>')) throw new Error(page); await writeFile(`${out}/${to}.html`, html.replace('</head>', `${tags}</head>`));
 };
 for (const [v, [meta, title, about]] of Object.entries(CARDS)) await share('index', `v-${v}`, { meta, title, about, img: `cards/${v}.png`, path: `?v=${v}` }); // before index gets its own tags
-for (const page of ['index', 'trade', 'docs']) await share(page, page, { path: page === 'index' ? '' : page });
+for (const page of ['index', 'trade', 'docs', 'check']) await share(page, page, { path: page === 'index' ? '' : page });
 await writeFile(`${out}/_redirects`, Object.keys(CARDS).map((v) => `/ v=${v} /v-${v}.html 200!\n`).join(''));
 await writeFile(`${out}/_headers`, `/*\n${Object.entries(headers(API)).map(([k, v]) => `  ${k}: ${v}`).join('\n')}\n  cache-control: no-cache\n`);
 console.log(`${out} uses ${API}`);

@@ -29,7 +29,7 @@ const closing = new Set();
 onChange(m => {
   keyed($('#list'), live(), q => q.slug, q => { const b = el('button', { type: 'button', onclick: () => choose(q.slug) }, el('i', { textContent: tick(q) }), el('span', { className: 'n' }), el('em'), el('small')); $('.n', b).dataset.live = q.slug; return b; },
     (n, q) => { const c = change(q); n.setAttribute('aria-pressed', q.slug === m.slug); dots($('.n', n), shown(q).toFixed(1)); $('em', n).style.setProperty('--w', `${q.score}%`); $('small', n).textContent = pcText(c.pc); $('small', n).className = dir(c.pc); });
-  stats($('#stats'), m); $('#hint').textContent = hint(m);
+  stats($('#stats'), m); $('#hint').textContent = hint(m); $('#ck').href = `/check?m=${m.slug}`; $('#ck').hidden = !S.data.chains?.devnet?.markets[m.slug];
   $('#coinT').textContent = `Top ${tick(m)} coins`; coins($('#coins'), m.top);
   const list = positions().map(p => ({ id: `${R.net}-${p.slug}`, p, side: p.side, name: p.name, sub: `${usd(p.size)} position`, entry: p.entry, now: p.price, gain: p.gain, liq: p.liquidation }));
   if (!list.length) { $('#pos').replaceChildren(el('p', { textContent: R.me ? `No positions open on ${R.net}.` : `Connect a wallet or play as a guest to trade on ${R.net}.` })); return; }

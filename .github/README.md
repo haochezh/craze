@@ -77,6 +77,8 @@ score  = volume + heat                             0 to 100
 
 One coin counts for at most 40% of its meta, and the score moves at most 3 points a minute. News and searches never change it.
 
+**Anyone can recalculate it.** Every score is saved with the volume of each coin behind it. A fingerprint of that record goes on Solana in the same transaction as the price, and in each fill, so a saved volume can't be changed later without it showing. [Check a score](https://craze.fun/check) works from the signature of a fill, a liquidation or a price update. DexScreener doesn't publish old readings, so what it reported at that second can't be looked up afterwards.
+
 ### A trade
 
 ```mermaid
@@ -137,6 +139,8 @@ See the [SDK guide](../sdk/README.md) for the full example.
 | `GET` | `/api/metas` | Scores, a day of history, top coins and market state |
 | `GET` | `/api/stream` | Every new reading as server-sent events |
 | `GET` | `/api/trends` | Searches, news and stories per meta |
+| `GET` | `/api/:network/record/:market?at=` | The saved volumes behind a score at a time in milliseconds, and their fingerprint |
+| `GET` | `/api/:network/prices/:market?slot=&at=` | The price updates sent to Solana before a slot |
 | `GET` | `/api/:network/account/:wallet` | Balance, positions and liquidation scores |
 | `GET` | `/api/:network/blockhash` | A recent blockhash for deposits and withdrawals |
 | `POST` | `/api/:network/quote` | Prepares one trade, valid for 25 seconds |
@@ -154,7 +158,7 @@ See the [SDK guide](../sdk/README.md) for the full example.
 | `PORT` | `8101` | Web server port |
 | `RPC_URL_DEVNET`, `RPC_URL_MAINNET` | Solana's public RPC | Your Solana RPC. Keep it private if it has a key in it |
 | `KEYS_DEVNET`, `KEYS_MAINNET` | read from `.keys/<network>` | The server's keys as one JSON secret, for hosts without a private folder. On devnet it can also hold `bank`, the key that makes test dollars |
-| `DATA_DIR` | `app/data` | Where score history is saved. Use a disk that survives restarts |
+| `DATA_DIR` | `app/data` | Where score history is saved, with the volumes behind every score. Use a disk that survives restarts |
 | `MAX_TRADE_USD_DEVNET`, `MAX_TRADE_USD_MAINNET` | `5000`, `100` | Largest single position, in dollars |
 | `TRUST_PROXY` | unset | Set to `1` only behind a proxy you control |
 | `CLIENT_IP_HEADER` | unset | Header your host puts the visitor's address in, if it always overwrites it. `x-real-ip` on Railway |
@@ -167,6 +171,7 @@ npm run setup -- --cluster devnet        # show the plan and its cost, send noth
 npm run setup -- --cluster devnet --go   # create the markets
 NETWORKS=devnet npm start
 npm run fidelity -- --trade --net devnet # compare the site with the chain, and make a small devnet trade
+npm run check -w app -- <signature>      # recalculate the score behind a trade, a liquidation or a price update
 ```
 
 To host the pages apart from the server, build them with the two addresses and publish `netlify-dist`:

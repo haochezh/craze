@@ -23,7 +23,8 @@ export const DAYS = 7;
 export const remember = (hist, now) => hist.filter((p, i) => now - p[0] < DAY || (now - p[0] < DAYS * DAY && (!i || Math.floor(p[0] / (10 * MIN)) !== Math.floor(hist[i - 1][0] / (10 * MIN)))));
 
 export class Feed {
-  constructor(file, get = getJson) { this.file = file; this.get = get; }
+  /** `ledger` keeps every reading with its volumes, so that anyone can recalculate it. */
+  constructor(file, get = getJson, ledger = null) { this.file = file; this.get = get; this.ledger = ledger; }
   async load() { this.db = await readJson(this.file, { since: Date.now(), updated: 0, metas: {} }); for (const k of RETIRED) delete this.db.metas[k]; return this; }
   /** The coins trending now, read again every five minutes. An hour-old list is too old to trade on. */
   async trendingPairs(now) {
@@ -59,20 +60,22 @@ export class Feed {
     for (const slug of keep) (db.metas[slug] ||= { slug, hist: [] }).seen = now; // a market with money in it is never dropped
     for (const k in db.metas) if (now - db.metas[k].seen > 7 * DAY) delete db.metas[k];
     const all = Object.values(db.metas).sort((a, b) => b.seen - a.seen).slice(0, 50);
-    let ok = 0;
+    let ok = 0; const records = [];
     for (let i = 0; i < all.length; i += 5) await Promise.all(all.slice(i, i + 5).map(async (m) => {
       try {
         const t = m.slug === 'trending' ? TRENDS : Object.hasOwn(THEMES, m.slug) && THEMES[m.slug], d = t ? { name: t.name, description: t.about, pairs: await (t === TRENDS ? this.trendingPairs(now) : this.themePairs(m.slug, now)) } : await this.get(`${API}/meta/v1/${encodeURIComponent(m.slug)}`), coins = pumpPairs(d.pairs);
-        const v24 = cappedVolume(coins, 'h24'), v1 = cappedVolume(coins, 'h1'), r = rawScore(v24, v1), score = step(now - (m.at || 0) < 10 * MIN ? m.score : null, r.score, (now - m.at) / MIN);
+        const v24 = cappedVolume(coins, 'h24'), v1 = cappedVolume(coins, 'h1'), r = rawScore(v24, v1), before = now - (m.at || 0) < 10 * MIN ? m.score : null, last = m.at ?? null, score = step(before, r.score, (now - m.at) / MIN);
+        if (coins.length >= RULES.minCoins || keep.includes(m.slug)) records.push({ market: m.slug, at: now, score, before, last, rules: RULES, coins: coins.map((c) => [c.baseToken.address, c.pairAddress ?? null, c.volume?.h24 || 0, c.volume?.h1 || 0]) });
         Object.assign(m, { name: d.name, about: d.description, at: now, score, base: r.base, heat: r.heat, target: r.score, v24, v1, share: topShare(coins), coins: coins.length,
           top: coins.sort((a, b) => (b.volume?.h24 || 0) - (a.volume?.h24 || 0)).slice(0, 12).map((c) => ({ symbol: c.baseToken.symbol, name: c.baseToken.name, mint: c.baseToken.address, v24: c.volume?.h24 || 0, v1: c.volume?.h1 || 0, cap: c.marketCap ?? null, change: c.priceChange?.h24 ?? null, born: c.pairCreatedAt ?? null, img: art(c.info?.imageUrl) })) });
-        const point = [now, +score.toFixed(2), +r.base.toFixed(2), +r.heat.toFixed(2)], last = m.hist.at(-1), before = m.hist.at(-2);
-        if (last && before && last[0] - before[0] < 0.9 * MIN) m.hist[m.hist.length - 1] = point; else m.hist.push(point); // one point a minute, the newest always current
+        const point = [now, +score.toFixed(2), +r.base.toFixed(2), +r.heat.toFixed(2)], end = m.hist.at(-1), prior = m.hist.at(-2);
+        if (end && prior && end[0] - prior[0] < 0.9 * MIN) m.hist[m.hist.length - 1] = point; else m.hist.push(point); // one point a minute, the newest always current
         m.hist = remember(m.hist, now);
         ok++;
       } catch (e) { console.error(m.slug, e.message); }
     }));
     if (!ok) throw new Error('no meta could be read');
+    await this.ledger?.add(now, records);
     db.updated = now;
     await writeJson(this.file, db);
   }
