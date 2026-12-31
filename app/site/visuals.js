@@ -1,5 +1,5 @@
 // Live drawings: ripples behind the dial, and the percolator full of real coins. They only run while on screen.
-import { S, live, still, pcText, coinUrl, picUrl } from '/core.js';
+import { S, live, still, pcText, picUrl } from '/core.js';
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Calls draw(ctx, w, h, t, dt) while the canvas is visible. With reduced motion it draws only when asked. */
 function run(cv, draw, fps = 60) {
@@ -69,7 +69,7 @@ export function percolator(cv, { onMeta }) {
     for (const d of drops) { c.globalAlpha = .9; c.fillStyle = '#ff6b2c'; c.beginPath(); c.ellipse(X(.5), Y(d.y), h * .006, h * .012, 0, 0, TAU); c.fill(); } c.globalAlpha = 1;
     c.fillStyle = '#ffb08a'; for (const b of fizz) { c.globalAlpha = .5; c.beginPath(); c.arc(X(b.x), Y(b.y), b.r * h, 0, TAU); c.fill(); } c.globalAlpha = 1;
     // coins
-    over = null; if (mouse) for (const b of balls) if (Math.hypot(b.x - mouse.x, b.y - mouse.y) < b.r) over = b; cv.style.cursor = over ? 'pointer' : '';
+    over = null; if (mouse) for (const b of balls) if (Math.hypot(b.x - mouse.x, b.y - mouse.y) < b.r) over = b;
     for (const b of balls) { const x = X(b.x), y = Y(b.y), r = b.r * h * (b === over ? 1.08 : 1), i = picture(b.c), up = (b.c.change ?? 0) >= 0; if (r < 1) continue; c.save(); c.translate(x, y); c.rotate(still ? 0 : clamp(b.vx * 2, -.4, .4)); c.beginPath(); c.arc(0, 0, r, 0, TAU); c.closePath(); c.save(); c.clip(); c.fillStyle = '#1b1b23'; c.fillRect(-r, -r, r * 2, r * 2); if (i) c.drawImage(i, -r, -r, r * 2, r * 2); else { c.fillStyle = '#f4f3ef'; c.font = `600 ${r}px Geist,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText([...b.c.symbol][0], 0, 0); } c.restore(); line(up ? '#ff6b2c' : '#96c0ff', b === over ? 3 : 2); c.stroke(); c.restore(); }
     // glass
     line('#565664', 2); c.beginPath(); c.moveTo(X(.5 - sT), Y(TOP)); c.lineTo(X(.5 - sB), Y(BOT - .02)); c.quadraticCurveTo(X(.5 - sB), Y(BOT), X(.5 - sB + .03), Y(BOT)); c.lineTo(X(.5 + sB - .03), Y(BOT)); c.quadraticCurveTo(X(.5 + sB), Y(BOT), X(.5 + sB), Y(BOT - .02)); c.lineTo(X(.5 + sT), Y(TOP)); c.stroke();
@@ -83,6 +83,5 @@ export function percolator(cv, { onMeta }) {
   redraws.add(paint);
   const where = e => { const b = cv.getBoundingClientRect(); return { x: .5 + (e.clientX - b.x - b.width / 2) / b.height, y: (e.clientY - b.y) / b.height }; };
   cv.addEventListener('pointermove', e => { mouse = where(e); }); cv.addEventListener('pointerleave', () => { mouse = null; });
-  cv.addEventListener('click', e => { const p = where(e), b = balls.find(q => Math.hypot(q.x - p.x, q.y - p.y) < q.r); if (b) window.open(coinUrl(b.c), '_blank', 'noopener,noreferrer'); });
   return { next: () => { next(); if (still) paint(); }, show: m => { if (m.slug !== chosen) { chosen = m.slug; auto = performance.now() + 14e3; fill(m); } else { const x = S.data.metas.find(q => q.slug === meta?.slug); if (x) fill(x); } if (still) paint(); } };
 }

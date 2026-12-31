@@ -6,36 +6,50 @@ import { fileURLToPath } from 'node:url';
 import { Connection, PublicKey } from '@solana/web3.js';
 import * as c from 'craze-sdk';
 import { RULES } from './score.mjs';
-import { Feed, readJson } from './feed.mjs';
+import { DAYS, Feed, readJson } from './feed.mjs';
 import { Trends } from './trends.mjs';
 import { Exchange, Refused } from './chain.mjs';
-import { GENESIS, loadKeys } from './setup.mjs';
+import { GENESIS, PROGRAM, loadKeys, verifyProgram } from './setup.mjs';
 import { headers } from './headers.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url)), site = join(root, 'site'), data = process.env.DATA_DIR || join(root, 'data');
-const PORT = process.env.PORT || 8101, CLUSTER = process.env.CLUSTER || 'off', proxied = process.env.TRUST_PROXY === '1', ipHeader = process.env.CLIENT_IP_HEADER?.toLowerCase();
+const PORT = process.env.PORT || 8101, NETWORKS = (process.env.NETWORKS || '').split(',').map((n) => n.trim()).filter(Boolean), proxied = process.env.TRUST_PROXY === '1', ipHeader = process.env.CLIENT_IP_HEADER?.toLowerCase();
 const feed = await new Feed(join(data, 'history.json')).load(), trends = await new Trends(join(data, 'trends.json')).load();
 const live = (slug) => { const m = feed.db.metas[slug]; return m && feed.isOpen(m) ? m : null; };
 
-let exchange = null, connection = null, rent = null;
-if (CLUSTER === 'local') ({ exchange, connection } = await (await import('./local.mjs')).start({ feed, live, dir: data }));
-else if (CLUSTER !== 'off') {
-  if (!GENESIS[CLUSTER]) throw new Error('CLUSTER must be off, local, devnet or mainnet');
-  const deployment = await readJson(join(root, 'deployments', `${CLUSTER}.json`), null);
-  if (!deployment) throw new Error(`No exchange on ${CLUSTER} yet. Run: npm run setup -- --cluster ${CLUSTER}`);
-  connection = new Connection(process.env.RPC_URL || `https://api.${CLUSTER === 'mainnet' ? 'mainnet-beta' : 'devnet'}.solana.com`, 'confirmed');
-  if (await connection.getGenesisHash() !== GENESIS[CLUSTER]) throw new Error(`RPC_URL is not ${CLUSTER}`);
-  exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...await loadKeys(process.env.KEYS_DIR || join(root, '..', '.keys', CLUSTER)), limits: process.env.MAX_TRADE_SOL ? { maxTrade: BigInt(Math.round(process.env.MAX_TRADE_SOL * 1e9)) } : {} });
+// Each network is its own exchange with its own keys, markets and money. One failing never stops the other.
+const nets = new Map(), LOCAL = NETWORKS.includes('local');
+for (const n of NETWORKS) if (n !== 'local' && !GENESIS[n]) throw new Error('NETWORKS is a list of devnet and mainnet, or local on its own');
+if (LOCAL && (NETWORKS.length > 1 || process.env.RAILWAY_ENVIRONMENT)) throw new Error('local is only for this computer: a simulator must never be shown as devnet or mainnet');
+async function join1(net) {
+  const env = (k) => process.env[`${k}_${net.toUpperCase()}`]; let connection, exchange;
+  if (LOCAL) ({ exchange, connection } = await (await import('./local.mjs')).start({ feed, live }));
+  else {
+    const deployment = await readJson(join(root, 'deployments', `${net}.json`), null);
+    if (!deployment) return console.log(`${net}: no exchange yet. Run: npm run setup -- --cluster ${net}`);
+    if (deployment.cluster !== net || deployment.program !== PROGRAM[net]) throw new Error(`deployments/${net}.json is not for ${net}`);
+    connection = new Connection(env('RPC_URL') || `https://api.${net === 'mainnet' ? 'mainnet-beta' : 'devnet'}.solana.com`, 'confirmed');
+    await verifyProgram(connection, net);
+    const most = env('MAX_TRADE_SOL');
+    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') }), limits: most ? { maxTrade: BigInt(Math.round(most * 1e9)) } : {} });
+  }
+  const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)), rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) };
+  nets.set(net, { exchange, connection, rent }); console.log(`${net}: open with ${exchange.markets.length} markets`);
+  every(() => (exchange.behind ? 2e3 : 1e4), `${net} exchange`, // catches up quickly in a fast move, then goes back to resting
+    async () => { await exchange.tick(); publish(); });
+  if (!LOCAL) every(6e5, `${net} fees`, async () => { for (const k of ['oracle', 'keeper']) { const left = await connection.getBalance(exchange[k].publicKey) / 1e9; if (left < 0.1) console.error(`${net}: ${k} ${exchange[k].publicKey.toBase58()} has ${left} SOL left for fees. Top it up, or prices stop.`); } });
 }
-if (exchange) { const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)); rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) }; }
+const opening = async (net) => { try { await join1(net); } catch (e) { console.error(net, e.message); setTimeout(opening, 6e4, net); } };
 
 // ------------------------------------------------------------------ what the site reads
-const thin = (h) => { const n = Math.ceil(h.length / 240); return h.filter((_, i) => i % n === 0 || i === h.length - 1); };
-const chain = () => exchange && { cluster: exchange.cluster, program: exchange.program.toBase58(), dex: exchange.dex.toBase58(), healthy: Date.now() - (exchange.healthy || 0) < 9e4, spreadBps: exchange.limits.spreadBps, minTrade: exchange.limits.minTrade, maxTrade: exchange.limits.maxTrade, rent,
-  markets: Object.fromEntries(exchange.markets.filter((m) => exchange.state.has(m.slug)).map((m) => { const s = exchange.state.get(m.slug); return [m.slug, { key: m.key.toBase58(), status: s.status, price: Number(s.price) / 1e6, imBps: s.imBps, mmBps: s.mmBps, feeBps: s.tradeFeeBps, open: c.notional(s.oiLong, s.price) }]; })) };
-const metas = () => ({ since: feed.db.since, updated: feed.db.updated, now: Date.now(), rules: RULES, chain: chain(), metas: feed.list().map(({ seen, hist, ...m }) => ({ ...m, open: feed.isOpen(m), stories: trends.db.metas[m.slug]?.stories ?? null, hist: thin(hist) })) });
-const tick = () => ({ now: Date.now(), updated: feed.db.updated, chain: chain(), metas: feed.list().map((m) => ({ slug: m.slug, at: m.at, score: m.score, base: m.base, heat: m.heat, share: m.share, v24: m.v24, v1: m.v1, coins: m.coins, open: feed.isOpen(m) })) });
-const account = async (owner) => {
+const DAY = 864e5, recent = (h) => h.filter((p) => Date.now() - p[0] < DAY), older = (h) => thin(h.filter((p) => Date.now() - p[0] >= DAY), 160).map((p) => p.slice(0, 2));
+const thin = (h, most = 240) => { const n = Math.ceil(h.length / most); return h.filter((_, i) => i % n === 0 || i === h.length - 1); };
+const chain = ({ exchange: x, rent }, net) => ({ net, cluster: x.cluster, program: x.program.toBase58(), dex: x.dex.toBase58(), healthy: Date.now() - (x.healthy || 0) < 9e4, spreadBps: x.limits.spreadBps, minTrade: x.limits.minTrade, maxTrade: x.limits.maxTrade, rent,
+  markets: Object.fromEntries(x.markets.filter((m) => x.state.has(m.slug)).map((m) => { const s = x.state.get(m.slug); return [m.slug, { key: m.key.toBase58(), status: s.status, price: Number(s.price) / 1e6, imBps: s.imBps, mmBps: s.mmBps, feeBps: s.tradeFeeBps, open: c.notional(s.oiLong, s.price), room: x.room(m.slug) }]; })) });
+const chains = () => Object.fromEntries([...nets].map(([n, v]) => [n, chain(v, n)]));
+const metas = () => ({ since: feed.db.since, updated: feed.db.updated, now: Date.now(), rules: RULES, days: DAYS, chains: chains(), metas: feed.list().map(({ seen, hist, ...m }) => ({ ...m, open: feed.isOpen(m), stories: trends.db.metas[m.slug]?.stories ?? null, hist: thin(recent(hist)), old: older(hist) })) });
+const tick = () => ({ now: Date.now(), updated: feed.db.updated, chains: chains(), metas: feed.list().map((m) => ({ slug: m.slug, at: m.at, score: m.score, base: m.base, heat: m.heat, share: m.share, v24: m.v24, v1: m.v1, coins: m.coins, open: feed.isOpen(m) })) });
+const account = async ({ exchange, connection }, owner) => {
   const [a, wallet] = await Promise.all([exchange.account(owner), connection.getBalance(owner, 'confirmed')]), by = exchange.marketsByKey();
   return { owner: owner.toBase58(), portfolio: a.key.toBase58(), exists: a.exists, wallet, capital: a.capital, equity: c.equity(a, by), free: a.exists ? free(a, by) : 0n, maintenance: maintenance(a, by),
     positions: a.legs.filter((l) => l.side !== 'flat').map((l) => { const m = by[l.market.toBase58()], pnl = c.unsettled(l, m) + l.gain; return { slug: m?.slug, market: l.market.toBase58(), side: l.side, qty: l.qty, price: Number(m?.price ?? 0n) / 1e6, size: m ? c.notional(l.qty, m.price) : 0n, unsettled: pnl, liquidation: m ? liquidation(a, l, m, by) : null }; }) };
@@ -58,9 +72,9 @@ const key = (v) => { try { const k = new PublicKey(String(v)); if (PublicKey.isO
 const bytes = (v) => { if (typeof v !== 'string' || !/^[A-Za-z0-9+/=]{100,2000}$/.test(v)) throw new Refused('That transaction is not valid.'); return Buffer.from(v, 'base64'); };
 const lamports = (v) => { if (typeof v !== 'string' || !/^\d{1,18}$/.test(v)) throw new Refused('Enter an amount.'); return BigInt(v); };
 const POST = {
-  '/api/quote': async (b) => { const slug = String(b.slug), close = b.close === true; return exchange.quote({ owner: key(b.owner), slug, side: b.side, close, notional: close ? 0n : lamports(b.notional) }); },
-  '/api/fill': async (b) => ({ signature: await exchange.fill(String(b.id), bytes(b.tx)) }),
-  '/api/relay': async (b) => ({ signature: await exchange.relay(bytes(b.tx)) }),
+  quote: async (exchange, b) => { const slug = String(b.slug), close = b.close === true; return exchange.quote({ owner: key(b.owner), slug, side: b.side, close, notional: close ? 0n : lamports(b.notional) }); },
+  fill: async (exchange, b) => ({ signature: await exchange.fill(String(b.id), bytes(b.tx)) }),
+  relay: async (exchange, b) => ({ signature: await exchange.relay(bytes(b.tx)) }),
 };
 const listeners = new Set(), publish = () => { const s = `data: ${JSON.stringify(tick(), (_, v) => (typeof v === 'bigint' ? v.toString() : v))}\n\n`; for (const r of listeners) r.write(s); };
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -85,12 +99,15 @@ http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write('retry: 5000\n\n');
         listeners.add(res); return req.on('close', () => listeners.delete(res));
       }
-      if (!exchange) return json(res, 503, { error: 'Real trading is not open yet. Paper trading works now.' });
-      if (req.method === 'GET' && path === '/api/blockhash') return json(res, 200, await connection.getLatestBlockhash('confirmed'));
-      if (req.method === 'GET' && path.startsWith('/api/account/')) return json(res, 200, await account(key(path.slice(13))));
-      if (req.method === 'POST' && POST[path]) {
-        if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'Send JSON.' });
-        return json(res, 200, await POST[path](await body(req)));
+      const [, net, what, who] = /^\/api\/(devnet|mainnet)\/(\w+)(?:\/(\w+))?$/.exec(path) ?? [];
+      if (net) {
+        const at = nets.get(net); if (!at) return json(res, 503, { error: `Trading on ${net} isn’t open yet.` });
+        if (req.method === 'GET' && what === 'blockhash') return json(res, 200, await at.connection.getLatestBlockhash('confirmed'));
+        if (req.method === 'GET' && what === 'account' && who) return json(res, 200, await account(at, key(who)));
+        if (req.method === 'POST' && Object.hasOwn(POST, what) && !who) {
+          if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'Send JSON.' });
+          return json(res, 200, await POST[what](at.exchange, await body(req)));
+        }
       }
       return json(res, 404, { error: 'Not found' });
     } catch (e) {
@@ -104,11 +121,12 @@ http.createServer(async (req, res) => {
   if (!f.startsWith(site + '/')) { res.writeHead(403); return res.end(); }
   try { const b = await readFile(f); res.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); res.end(b); }
   catch { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Not found'); }
-}).on('clientError', (_, s) => s.destroy()).listen(PORT, () => console.log(`craze on ${PORT}, trading: ${CLUSTER}`));
+}).on('clientError', (_, s) => s.destroy()).listen(PORT, () => console.log(`craze on ${PORT}, networks: ${NETWORKS.join(', ') || 'none'}`));
 
 // ------------------------------------------------------------------ the loops
-const every = (ms, name, f) => { const run = async () => { try { await f(); } catch (e) { console.error(name, e.message); } setTimeout(run, ms); }; return run(); };
-const must = () => (exchange ? exchange.markets.map((m) => m.slug) : []);
-every(2e4, 'scores', async () => { await feed.update(must()); publish(); });
+const every = (ms, name, f) => { const run = async () => { try { await f(); } catch (e) { console.error(name, e.message); } setTimeout(run, typeof ms === 'function' ? ms() : ms); }; return run(); };
+const must = () => [...nets.values()].flatMap((n) => n.exchange.markets.map((m) => m.slug));
+const scored = every(2e4, 'scores', async () => { await feed.update(must()); publish(); });
 every(6e5, 'trends', () => trends.update(feed.list().filter((m) => feed.isOpen(m)).map((m) => m.slug)));
-if (exchange) every(1e4, 'exchange', async () => { await exchange.tick(); publish(); });
+if (LOCAL) await scored; // a simulator opens a market for every meta that is open right now
+for (const net of LOCAL ? ['devnet', 'mainnet'] : NETWORKS) opening(net);

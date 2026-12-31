@@ -1,6 +1,6 @@
 {
   "name": "craze-sdk",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "JavaScript client for SOL-margined perps on Percolator, Anatoly Yakovenko's Solana engine. Used by CRAZE.",
   "license": "Apache-2.0",
   "author": "haochezh (https://github.com/haochezh)",

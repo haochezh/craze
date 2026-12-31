@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { ComputeBudgetProgram, PublicKey, Transaction } from '@solana/web3.js';
 import * as c from 'craze-sdk';
-export const LIMITS = { spreadBps: 15n, moveBps: 25n, exposure: 3n, minTrade: 10_000_000n, maxTrade: 1_000_000_000n, minScore: 5, quoteMs: 25_000 };
+export const LIMITS = { spreadBps: 15n, moveBps: 25n, exposure: 3n, minTrade: 10_000_000n, maxTrade: 1_000_000_000n, minScore: 5, quoteMs: 25_000, quietBps: 5n };
 const BPS = 10_000n, abs = (x) => (x < 0n ? -x : x), max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Refused extends Error {}
@@ -52,19 +52,28 @@ export class Exchange {
   }
   /** One transaction moves every market a step toward its live score. Quiet markets are touched every two minutes to stay fresh. */
   async pushPrices() {
-    const ixs = [];
+    const ixs = []; let behind = false;
     for (const m of this.markets) {
       const s = this.state.get(m.slug), live = this.live(m.slug);
       if (!s || s.status !== 'active' || !live) continue; // no live score: say nothing, and let the engine's staleness rule protect traders
-      const since = this.slot - s.lastUpdate, next = c.stepToward(s.price, toPrice(Math.max(1, live.score)), s.maxMoveBps, 2n < since ? 2n : since);
-      if (since > 0n && (next !== s.price || since > 300n)) ixs.push(c.updateOracle(this.program, { market: m.key, oracle: this.oracle.publicKey, price: next }));
+      const since = this.slot - s.lastUpdate, goal = toPrice(Math.max(1, live.score)), next = c.stepToward(s.price, goal, s.maxMoveBps, 2n < since ? 2n : since);
+      const far = abs(goal - s.price) * BPS > s.price * this.limits.quietBps; // a change under 0.05% waits, because every update costs a fee
+      if (far && next !== goal) behind = true;
+      if (since > 0n && (far || since > 300n)) ixs.push(c.updateOracle(this.program, { market: m.key, oracle: this.oracle.publicKey, price: next }));
     }
+    this.behind = behind; // one step per update is all Percolator allows, so the next one should come soon
     for (let i = 0; i < ixs.length; i += 12) await this.send(ixs.slice(i, i + 12), [this.oracle], 60_000);
     return ixs.length;
   }
   async account(owner) {
     const key = await c.portfolioOf(this.program, this.dex, owner), [info] = await this.read([key]);
     return { key, owner, ...(info ? { exists: true, ...c.parsePortfolio(info.data) } : { exists: false, capital: 0n, lockedMm: 0n, mm: 0n, im: 0n, legs: [] }) };
+  }
+  /** The largest position each side can open right now, in lamports: the house never carries more than a few times what it holds. */
+  room(slug) {
+    const s = this.state.get(slug), net = s.house.legs.reduce((n, l) => n + (l.side === 'long' ? l.qty : l.side === 'short' ? -l.qty : 0n), 0n);
+    const cap = max(0n, c.equity(s.house, this.marketsByKey())) * this.limits.exposure, held = (c.notional(abs(net), s.price) * (net < 0n ? -1n : 1n)), fit = (x) => max(0n, min(this.limits.maxTrade, (x * 99n) / 100n)); // 1% spare for the spread
+    return { long: fit(cap + held), short: fit(cap - held) };
   }
   marketsByKey() { return Object.fromEntries(this.markets.filter((m) => this.state.has(m.slug)).map((m) => [m.key.toBase58(), { ...this.state.get(m.slug), slug: m.slug }])); }
   price(slug, side, close) {

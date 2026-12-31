@@ -67,6 +67,10 @@ test('losing traders are liquidated automatically and the house stays square', a
   const acct = await w.ex.account(a.publicKey); assert.ok(acct.legs.every((l) => l.side === 'flat')); assert.ok(acct.capital > 0n, 'the trader keeps what is left');
   assert.ok((await w.ex.account(w.keys.keeper.publicKey)).legs.every((l) => l.side === 'flat')); w.conserved();
 });
+test('prices that fall behind say so until they have caught up', async () => {
+  const w = await world(); assert.equal(w.ex.behind, false); w.scores.ai = 63; await w.settle(); assert.equal(w.ex.behind, true);
+  await w.settle(20); assert.equal(w.ex.behind, false); await w.ex.refresh(); assert.ok(Math.abs(Number(w.ex.state.get('ai').price) / 1e6 - 63) < 0.04);
+});
 test('limits: trade size, house exposure, quiet metas and missing scores', async () => {
   const w = await world(), a = await w.trader(20n * SOL), q = (slug, notional, side = 'long') => w.ex.quote({ owner: a.publicKey, slug, side, notional });
   await assert.rejects(q('ai', 1n), refused(/smallest/)); await assert.rejects(q('ai', 50n * SOL), refused(/largest/)); await assert.rejects(q('nope', SOL), refused(/not on-chain/));

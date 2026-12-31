@@ -1,6 +1,6 @@
 import { reveal, marquee, smooth } from '/motion.js';
 import { ripples, percolator } from '/visuals.js';
-import { still, shown, frame, trends, ago, out, pic, stack, coinUrl, $, el, dots, S, T, live, cur, choose, step, start, failed, onChange, refresh, liveChart, spark, stats, statsHTML, wireRange, ticket, tick, kind, change, since, pcText, dir, money, time } from '/core.js';
+import { still, shown, frame, trends, ago, out, pic, stack, $, el, dots, S, live, cur, choose, step, start, failed, onChange, refresh, liveChart, spark, stats, statsHTML, wireRange, ticket, tick, kind, change, since, hint, pcText, dir, money } from '/core.js';
 
 /* ---------- dial ---------- */
 const C = [500, 574], R = 405, SPAN = 51.6, ang = s => (s / 100 * 2 - 1) * SPAN, at = (r, a) => [C[0] + r * Math.sin(a * Math.PI / 180), C[1] - r * Math.cos(a * Math.PI / 180)];
@@ -24,7 +24,7 @@ new IntersectionObserver(([e]) => { seen = e.isIntersecting; }).observe($('#dial
 const shiver = (t, k, m) => still ? 0 : (Math.sin(t / 430 + k * 2.1) * .5 + Math.sin(t / 173 + k) * .22 + Math.sin(t / 1730 + k * 5) * .6) * (.4 + Math.max(0, (m.heat ?? 0) + 15) / 30 * .8);
 function drawLabels(t) {
   const write = still || t - wrote > 110; if (write) wrote = t;
-  const l = labs.map((o, k) => { const r = shown(o.x) + shiver(t, k, o.x); return { o, r, a: ang(r) }; }).sort((p, q) => p.a - q.a); l.forEach(p => p.b = p.a);
+  const l = labs.map((o, k) => { const r = shown(o.x) + shiver(t, k, o.x); return { o, r, a: ang(r) }; }).sort((p, q) => p.o.x.score - q.o.x.score || (p.o.x.slug < q.o.x.slug ? -1 : 1)); l.forEach(p => p.b = p.a); // by real score: the shiver would keep swapping two equal ones, and their names would meet
   for (let k = 0; k < 40; k++) for (let i = 1; i < l.length; i++) { const need = 3 - (l[i].b - l[i - 1].b); if (need > .01) { l[i].b += need / 2; l[i - 1].b -= need / 2; } } // spread crowded names, dots stay exact
   for (const { o, r, a, b } of l) { o.b = o.b == null || still ? b : o.b + (b - o.b) * .18; const d = at(R + 13, a), e = at(R + 34, o.b), p = at(R + 41, o.b), v = (o.x.slug === S.slug && Math.abs(r - reading) < .3 ? reading : r).toFixed(1);
     o.dot.setAttribute('cx', d[0]); o.dot.setAttribute('cy', d[1]); o.ln.setAttribute('x1', d[0]); o.ln.setAttribute('y1', d[1]); o.ln.setAttribute('x2', e[0]); o.ln.setAttribute('y2', e[1]); o.tx.setAttribute('transform', `translate(${p[0]} ${p[1]}) rotate(${o.b - 90})`);
@@ -48,15 +48,15 @@ onChange(m => { labels(m); $('#plate').textContent = tick(m); $('#nowTag').textC
 failed(() => { $('#nowName').textContent = 'Can’t reach the score feed. Trying again.'; });
 
 /* ---------- terminal ---------- */
-$('#stats').innerHTML = statsHTML; wireRange($('#stats')); const order = ticket($('#ticket'), { link: true });
+$('#stats').innerHTML = statsHTML; wireRange($('#stats')); const order = ticket($('#ticket'), { next: (m, t) => { location.href = `/trade?${new URLSearchParams({ m: m.slug, side: t.side, size: t.coll, lev: t.lev })}`; } });
 document.querySelectorAll('.now [data-side]').forEach(b => b.onclick = () => { order.side(b.dataset.side); smooth.to('#terminal .term'); });
 const press = (n, on) => (n.setAttribute('aria-pressed', on), n);
 onChange(m => {
   const box = $('#tabs'), x = box.scrollLeft; box.replaceChildren(...live().map(q => press(el('button', { type: 'button', textContent: tick(q), onclick: () => choose(q.slug) }), q.slug === m.slug))); box.scrollLeft = x;
-  stats($('#stats'), m); $('#hint').textContent = change(m).full ? 'A new score every 20 seconds, from real pump.fun volume.' : `Real scores, recorded since ${time(m.hist[0][0])}.`;
+  stats($('#stats'), m); $('#hint').textContent = hint(m);
 });
 liveChart($('#chart'));
-onChange(m => { const box = $('#tcoins'), k = m.top.map(c => c.mint + c.change).join(); if (box.dataset.k === k) return; box.dataset.k = k; box.replaceChildren(...m.top.slice(0, 6).map(c => { const a = out(coinUrl(c), ''); a.append(pic(c, 22), c.symbol, el('b', { className: dir(c.change ?? 0), textContent: c.change == null ? '' : pcText(c.change) })); return a; })); });
+onChange(m => { const box = $('#tcoins'), k = m.top.map(c => c.mint + c.change).join(); if (box.dataset.k === k) return; box.dataset.k = k; box.replaceChildren(...m.top.slice(0, 6).map(c => { const a = el('span', { className: 'tc' }); a.append(pic(c, 22), c.symbol, el('b', { className: dir(c.change ?? 0), textContent: c.change == null ? '' : pcText(c.change) })); return a; })); });
 
 /* ---------- score layers ---------- */
 onChange(m => {
@@ -93,7 +93,7 @@ $('#cards').addEventListener('pointerout', e => { const n = e.target.closest('.c
 
 /* ---------- trends and the engine ---------- */
 trends(d => {
-  $('#hot').replaceChildren(...d.searches.slice(0, 7).map((t, i) => el('li', {}, el('span', { className: 'mono', textContent: String(i + 1).padStart(2, '0') }), out(t.url, t.name), ...(t.coin ? [out(`https://pump.fun/coin/${encodeURIComponent(t.coin.mint)}`, `$${t.coin.symbol}`, { className: 'tag', title: `A pump.fun coin with this name. ${money(t.coin.v24)} traded in 24 hours.` })] : []), el('b', { textContent: t.searches >= 1000 ? `${t.searches / 1000}K+` : `${t.searches}+` }))));
+  $('#hot').replaceChildren(...d.searches.slice(0, 7).map((t, i) => el('li', {}, el('span', { className: 'mono', textContent: String(i + 1).padStart(2, '0') }), out(t.url, t.name), ...(t.coin ? [el('span', { textContent: `$${t.coin.symbol}`, className: 'tag', title: `A pump.fun coin with this name. ${money(t.coin.v24)} traded in 24 hours.` })] : []), el('b', { textContent: t.searches >= 1000 ? `${t.searches / 1000}K+` : `${t.searches}+` }))));
   $('#read').replaceChildren(...d.news.slice(0, 5).map(n => el('li', {}, out(n.url, n.title), el('span', { className: 'mono', textContent: `${n.source}${n.at ? ` · ${ago(n.at)}` : ''}` }))));
   $('#trends').hidden = !d.searches.length && !d.news.length;
 });
@@ -101,7 +101,7 @@ marquee($('#tape'), () => S.data ? live().map(m => { const c = change(m), n = el
 
 /* ---------- coin art ---------- */
 const allCoins = () => { const seen = new Map(); for (const m of S.data?.metas ?? []) for (const c of m.top) if (c.img && c.change != null && !seen.has(c.mint)) seen.set(c.mint, c); return [...seen.values()].sort((a, b) => b.v24 - a.v24).slice(0, 44); };
-const tile = c => { const a = out(coinUrl(c), '', { className: 'tl', tabIndex: -1 }); a.append(pic(c, 132), el('span', {}, el('b', { textContent: c.symbol }), el('i', { className: dir(c.change), textContent: pcText(c.change) }))); return a; };
+const tile = c => { const a = el('div', { className: 'tl' }); a.append(pic(c, 132), el('span', {}, el('b', { textContent: c.symbol }), el('i', { className: dir(c.change), textContent: pcText(c.change) }))); return a; };
 [0, 1].forEach(k => marquee($(`#wall${k}`), () => allCoins().filter((_, i) => i % 2 === k).map(tile), 2));
 const pot = percolator($('#pot'), { onMeta: m => { $('#potN').textContent = m.name; } });
 onChange(m => pot.show(m)); $('#potNext').onclick = () => pot.next();
@@ -121,4 +121,4 @@ snd.onclick = () => { const on = snd.getAttribute('aria-pressed') !== 'true'; pr
 reveal();
 // The score layers come apart as you scroll through them.
 const layers = $('.stack'); if (!still) frame(() => { const r = layers.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return; const k = Math.max(0, Math.min(1, (innerHeight - r.top) / (innerHeight * .95))); layers.style.setProperty('--open', (.15 + .85 * k * k * (3 - 2 * k)).toFixed(3)); });
-start();
+start($('meta[name=craze-meta]')?.content ?? 'christmas'); // a share link picks the meta; otherwise Christmas while it is running, then the highest score

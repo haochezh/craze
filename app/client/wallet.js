@@ -20,8 +20,8 @@ export async function connect(name, { silent = false } = {}) {
   const account = accounts.find((a) => a.chains.some((x) => x.startsWith('solana:'))); if (!account) { if (silent) return null; throw new Problem('That wallet has no Solana account.'); }
   box.set(localStorage, 'craze-wallet', name); box.set(sessionStorage, 'craze-guest', null);
   w.features['standard:events']?.on('change', (p) => { if (me?.wallet === w && p.accounts && !p.accounts.some((a) => a.address === me.address)) leave(); });
-  return become({ address: account.address, kind: 'wallet', name: w.name, wallet: w, sign: async (bytes, cluster) => {
-    try { const [out] = await w.features[SIGN].signTransaction({ account, transaction: bytes, ...(cluster === 'mainnet' || cluster === 'devnet' ? { chain: `solana:${cluster}` } : {}) }); return out.signedTransaction; } catch { throw new Problem('You cancelled it in your wallet.'); }
+  return become({ address: account.address, kind: 'wallet', name: w.name, wallet: w, sign: async (bytes, net) => {
+    try { const [out] = await w.features[SIGN].signTransaction({ account, transaction: bytes, chain: `solana:${net}` }); return out.signedTransaction; } catch { throw new Problem('You cancelled it in your wallet.'); }
   } });
 }
 const useKey = (k) => { box.set(localStorage, 'craze-wallet', null); box.set(sessionStorage, 'craze-guest', bs58.encode(k.secretKey)); return become({ address: k.publicKey.toBase58(), kind: 'guest', name: 'Guest', secret: k, sign: async (bytes) => { const tx = Transaction.from(bytes); tx.partialSign(k); return tx.serialize({ requireAllSignatures: false }); } }); };
@@ -48,20 +48,23 @@ export async function api(path, body) {
 }
 const need = () => { if (!me) throw new Problem('Connect a wallet first.'); return new PublicKey(me.address); };
 const b64 = (u) => { let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
-export const account = async () => { need(); const a = await api(`/api/account/${me.address}`); for (const k of ['capital', 'equity', 'free', 'maintenance']) a[k] = BigInt(a[k]); a.positions.forEach((p) => { for (const k of ['qty', 'size', 'unsettled']) p[k] = BigInt(p[k]); }); return a; };
+/** Toly's program on each network, written here so the server cannot point anybody's money at a different one. */
+const PROGRAM = { devnet: '7uXTE2skVE2oV2mpjyQ5D5QDivzhAtdXjZYoXpjfGJu9', mainnet: c.PERCOLATOR_MAINNET.toBase58() };
+const pinned = (chain) => { const here = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? ''); if (!(chain.cluster === chain.net && chain.program === PROGRAM[chain.net]) && !(chain.cluster === 'local' && here)) throw new Problem(`This is not Percolator on ${chain.net}, so nothing was signed.`); };
+export const account = async (net) => { need(); const a = await api(`/api/${net}/account/${me.address}`); for (const k of ['capital', 'equity', 'free', 'maintenance']) a[k] = BigInt(a[k]); a.positions.forEach((p) => { for (const k of ['qty', 'size', 'unsettled']) p[k] = BigInt(p[k]); }); return a; };
 async function own(chain, build) {
-  const owner = need(), { blockhash, lastValidBlockHeight } = await api('/api/blockhash');
+  pinned(chain); const owner = need(), { blockhash, lastValidBlockHeight } = await api(`/api/${chain.net}/blockhash`);
   const rent = { token: BigInt(chain.rent.token), portfolio: BigInt(chain.rent.portfolio) }, tx = new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(...await build(owner, new PublicKey(chain.program), new PublicKey(chain.dex), rent));
-  return api('/api/relay', { tx: b64(await me.sign(new Uint8Array(tx.serialize({ requireAllSignatures: false })), chain.cluster)) });
+  return api(`/api/${chain.net}/relay`, { tx: b64(await me.sign(new Uint8Array(tx.serialize({ requireAllSignatures: false })), chain.net)) });
 }
 export const deposit = (chain, lamports, exists) => own(chain, (owner, program, dex, rent) => c.depositSol(program, { dex, owner, lamports, exists, rent }));
 export const withdraw = (chain, lamports, positions) => own(chain, (owner, program, dex, rent) => c.withdrawSol(program, { dex, owner, lamports, rent, legs: positions.map((p) => ({ market: new PublicKey(p.market) })) }));
 /** Asks for a price, checks that the transaction really is that one trade, then signs it. */
 export async function trade(chain, { slug, side, notional = 0n, close = false, qty = 0n, seen }) {
-  const owner = need(), q = await api('/api/quote', { owner: me.address, slug, side, close, notional: String(notional) }), raw = Uint8Array.from(atob(q.tx), (x) => x.charCodeAt(0)), tx = Transaction.from(raw);
+  pinned(chain); const owner = need(), q = await api(`/api/${chain.net}/quote`, { owner: me.address, slug, side, close, notional: String(notional) }), raw = Uint8Array.from(atob(q.tx), (x) => x.charCodeAt(0)), tx = Transaction.from(raw);
   const program = new PublicKey(chain.program), got = c.readTrade(program, tx.instructions, { owner, portfolio: await c.portfolioOf(program, new PublicKey(chain.dex), owner) }), price = Number(got.price) / 1e6;
   const paid = c.notional(got.qty, got.price), wrong = !tx.feePayer?.equals(owner) || got.buys !== ((side === 'long') !== close) || got.market.toBase58() !== chain.markets[slug]?.key || (close ? got.qty !== qty : paid > notional + notional / 100n) || Math.abs(price / seen - 1) > 0.05;
   if (wrong) throw new Problem('The trade that came back is not the one you asked for, so it was not signed.');
-  const r = await api('/api/fill', { id: q.id, tx: b64(await me.sign(raw, chain.cluster)) });
+  const r = await api(`/api/${chain.net}/fill`, { id: q.id, tx: b64(await me.sign(raw, chain.net)) });
   return { ...r, price, qty: got.qty, paid };
 }

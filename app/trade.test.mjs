@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { open, close, pnl, liqScore, isLiq, settle } from './site/trade.js';
-const acct = () => ({ sol: 10, pos: [] }), t = { slug: 'ai', name: 'AI', side: 'long', coll: 1, lev: 5, entry: 50 };
-test('open takes collateral and fee', () => { const a = acct(); assert.equal(open(a, t), null); assert.ok(Math.abs(a.sol - 8.995) < 1e-9); });
-test('long wins when the score rises, short when it falls', () => { assert.ok(Math.abs(pnl(t, 55) - .5) < 1e-9); assert.ok(Math.abs(pnl({ ...t, side: 'short' }, 45) - .5) < 1e-9); });
-test('profit stops at five times collateral', () => assert.equal(pnl({ ...t, lev: 20 }, 100), 5));
-test('liquidation score matches the liquidation check, both sides', () => { for (const side of ['long', 'short']) { const p = { ...t, side }, l = liqScore(side, 50, 5), d = side === 'long' ? 1 : -1; assert.ok(isLiq(p, l)); assert.ok(!isLiq(p, l + d * .1)); } });
-test('refuses bad sizes', () => { for (const bad of [{ coll: 0 }, { coll: NaN }, { coll: 10 }, { lev: 50 }, { entry: 2 }]) { const a = acct(); assert.equal(typeof open(a, { ...t, ...bad }), 'string'); assert.equal(a.sol, 10); } });
-test('round trip at the same score only costs fees', () => { const a = acct(); open(a, t); const r = close(a, a.pos[0].id, 50); assert.ok(Math.abs(a.sol - 9.995) < 1e-9); assert.ok(Math.abs(r - (a.sol - 10)) < 1e-9); });
-test('a crash while away still liquidates', () => { const a = acct(); open(a, t); const at = a.pos[0].at; assert.equal(settle(a, [{ slug: 'ai', at: at + 3, score: 50, hist: [[at + 1, 30], [at + 2, 50]] }]).length, 1); assert.equal(a.pos.length, 0); });
+import { FEE, SPREAD, MAX_LEV, freshLiq } from './site/trade.js';
+import { LIMITS } from './chain.mjs';
+import { MARKET_DEFAULTS } from 'craze-sdk';
+test('the page and the exchange use the same fee, spread and leverage', () => { assert.equal(SPREAD, Number(LIMITS.spreadBps) / 1e4); assert.equal(FEE, Number(MARKET_DEFAULTS.tradeFeeBps) / 1e4); assert.ok(MAX_LEV <= 1e4 / Number(MARKET_DEFAULTS.imBps)); });
+test('liquidation is on the losing side, and closer with more leverage', () => { for (const [side, way] of [['long', -1], ['short', 1]]) { const d = [2, 5, 10, 15].map((lev) => (freshLiq(side, 60, 1, lev) - 60) * way); assert.ok(d.every((x) => x > 0), `${side} ${d}`); assert.deepEqual([...d].sort((a, b) => b - a), d); } });
+test('at the liquidation score the account is worth exactly the maintenance margin', () => { for (const side of ['long', 'short']) { const at = freshLiq(side, 60, 1, 8), q = 8 / 60, worth = 1 - 8 * (FEE + SPREAD) + q * (at - 60) * (side === 'long' ? 1 : -1); assert.ok(Math.abs(worth - q * at * .025) < 1e-9); } });

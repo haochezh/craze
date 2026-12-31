@@ -1,4 +1,4 @@
-// CLUSTER=local: a private Solana on this computer running toly's real program, with free test SOL. Forgotten when you stop it.
+// NETWORKS=local: two private simulators of Solana standing in for devnet and mainnet, for building the site. Never use it on a public server.
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
@@ -22,11 +22,10 @@ export function rpc(L, { gift = 0n } = {}) {
   };
 }
 export async function start({ feed, live }) {
-  try { await feed.update(); } catch (e) { if (!feed.list().some((m) => feed.isOpen(m))) throw e; } // open today's markets, not the ones from last time
   const L = lab(fileURLToPath(new URL('../sdk/test/fixtures/percolator.so', import.meta.url))); L.svm.warpToSlot(1000n);
   const keys = { house: L.wallet(5000n), oracle: Keypair.generate(), keeper: Keypair.generate() }, connection = rpc(L, { gift: 25n * SOL }), program = c.PERCOLATOR_MAINNET.toBase58();
   const deployment = await setup({ connection, keys, cluster: 'local', program, file: join(await mkdtemp(join(tmpdir(), 'craze-')), 'local.json'), send: async (ixs, signers) => { L.send(ixs, ...signers); L.skip(2n); },
-    metas: feed.list().filter((m) => feed.isOpen(m)).slice(0, 12), housePerMarket: 100n * SOL, bufferPerMarket: 5n * SOL, keeperStake: 50n * SOL, running: 5n * SOL });
+    metas: feed.list().filter((m) => feed.isOpen(m)).slice(0, 24), housePerMarket: 100n * SOL, bufferPerMarket: 5n * SOL, keeperStake: 50n * SOL, running: 5n * SOL });
   setInterval(() => L.skip(5n), 2000).unref(); // time passes
   return { connection, exchange: new Exchange({ connection, deployment, program, live, ...keys, limits: { maxTrade: 100n * SOL } }) };
 }

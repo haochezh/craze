@@ -25,8 +25,8 @@ A *meta* is a theme that pump.fun coins crowd into, such as AI, Animals or TikTo
 | **Live scores** | Read every 20 seconds from real pump.fun volume, with a cap on any single coin |
 | **Real engine** | On-chain trades settle in toly's own Percolator program, unmodified |
 | **Your keys** | Connect a Solana wallet, or make a guest account with a secret key only you hold |
-| **Paper mode** | 10 paper SOL and no sign-up, for trying it first |
-| **Pump.fun metas** | Every meta with the coins behind its score, plus Trending and Runners, which follow all of pump.fun |
+| **Devnet first** | Trade with free SOL on Solana's test network, on the same program code as mainnet |
+| **Pump.fun metas** | Every meta with the coins behind its score, plus Trending, which follows all of pump.fun |
 | **Trends** | Google searches and news, matched to metas and to pump.fun coins with the same name |
 
 <table>
@@ -47,7 +47,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:8101>. This starts a private Solana on your computer, loads the real Percolator program into it, opens the markets and gives every new wallet 25 free test SOL. Nothing touches a public network except reading prices and news.
+Open <http://localhost:8101>. This starts two private Solana simulators on your computer, standing in for devnet and mainnet, loads the real Percolator program into both, opens the markets and gives every new wallet 25 free SOL. Nothing touches a public network except reading prices and news.
 
 ```bash
 npm test
@@ -115,7 +115,7 @@ The proofs are about whole-number models of the JavaScript, not the JavaScript i
 [`craze-sdk`](../sdk) is the client library behind the app. It builds every instruction CRAZE needs and reads the engine's accounts.
 
 ```bash
-npm install https://github.com/haochezh/craze/releases/download/v0.2.0/craze-sdk-0.2.0.tgz
+npm install https://github.com/haochezh/craze/releases/download/v0.3.1/craze-sdk-0.3.1.tgz
 ```
 
 ```js
@@ -134,24 +134,24 @@ See the [SDK guide](../sdk/README.md) for the full example.
 | `GET` | `/api/metas` | Scores, a day of history, top coins and market state |
 | `GET` | `/api/stream` | Every new reading as server-sent events |
 | `GET` | `/api/trends` | Searches, news and stories per meta |
-| `GET` | `/api/account/:wallet` | Balance, positions and liquidation scores |
-| `GET` | `/api/blockhash` | A recent blockhash for deposits and withdrawals |
-| `POST` | `/api/quote` | Prepares one trade, valid for 25 seconds |
-| `POST` | `/api/fill` | Sends a trade you signed |
-| `POST` | `/api/relay` | Sends a deposit or withdrawal you signed |
+| `GET` | `/api/:network/account/:wallet` | Balance, positions and liquidation scores |
+| `GET` | `/api/:network/blockhash` | A recent blockhash for deposits and withdrawals |
+| `POST` | `/api/:network/quote` | Prepares one trade, valid for 25 seconds |
+| `POST` | `/api/:network/fill` | Sends a trade you signed |
+| `POST` | `/api/:network/relay` | Sends a deposit or withdrawal you signed |
 
-No endpoint ever asks for a secret key.
+`:network` is `devnet` or `mainnet`. No endpoint ever asks for a secret key.
 
 ## Run your own
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CLUSTER` | `off` | `off` (paper only), `local`, `devnet` or `mainnet` |
+| `NETWORKS` | unset | `devnet`, `mainnet` or both, separated by a comma. `local` runs simulators, for development only. Unset shows scores without trading |
 | `PORT` | `8101` | Web server port |
-| `RPC_URL` | Solana's public RPC | Your Solana RPC. Keep it private if it has a key in it |
-| `KEYS_DIR` | `.keys/<cluster>` | Where the server's keys are |
+| `RPC_URL_DEVNET`, `RPC_URL_MAINNET` | Solana's public RPC | Your Solana RPC. Keep it private if it has a key in it |
+| `KEYS_DEVNET`, `KEYS_MAINNET` | read from `.keys/<network>` | The server's keys as one JSON secret, for hosts without a private folder |
 | `DATA_DIR` | `app/data` | Where score history is saved. Use a disk that survives restarts |
-| `MAX_TRADE_SOL` | `1` | Largest single position |
+| `MAX_TRADE_SOL_DEVNET`, `MAX_TRADE_SOL_MAINNET` | `1` | Largest single position |
 | `TRUST_PROXY` | unset | Set to `1` only behind a proxy you control |
 | `CLIENT_IP_HEADER` | unset | Header your host puts the visitor's address in, if it always overwrites it. `x-real-ip` on Railway |
 | `ORIGINS` | unset | Other sites that may use this server, separated by commas |
@@ -161,7 +161,8 @@ npm run build                            # bundle the browser code
 npm run rehearse                         # ask mainnet if it would accept all this, for free
 npm run setup -- --cluster devnet        # show the plan and its cost, send nothing
 npm run setup -- --cluster devnet --go   # create the markets
-CLUSTER=devnet npm start
+NETWORKS=devnet npm start
+npm run fidelity -- --trade --net devnet # compare the site with the chain, and make a small devnet trade
 ```
 
 To host the pages apart from the server, build them with the two addresses and publish `netlify-dist`:
@@ -203,12 +204,12 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 
 ## Roadmap
 
-- [x] Live scores, paper trading and trends
+- [x] Live scores and trends
 - [x] On-chain trading on a local chain with the real program
 - [x] Wallets and guest accounts
 - [x] Real SOL setup, rehearsed on mainnet
 - [x] Proofs of the house price and score rules
-- [ ] Public run on Solana's test network
+- [x] Public run on Solana's test network
 - [ ] Protected key storage for the server and for guest accounts
 - [ ] Outside security review
 - [ ] Open to real SOL, with small limits
