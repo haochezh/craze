@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 77 operations are done.**
+**77 of 77 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -17,16 +17,16 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 24 of 24 | 4,187 | 4,265 |
-| BufferPools | 9 of 9 | 1,001 | 1,198 |
+| Core | 24 of 24 | 4,189 | 4,265 |
+| BufferPools | 9 of 9 | 997 | 1,198 |
 | Governance | 10 of 10 | 816 | 714 |
-| Incentives | 14 of 14 | 1,725 | 1,210 |
-| Reward | 5 of 5 | 1,124 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,057 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,047 | 1,228 |
-| **All finished** | | **10,914** | **11,134** |
+| Incentives | 14 of 14 | 1,721 | 1,210 |
+| Reward | 5 of 5 | 1,120 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,053 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,043 | 1,228 |
+| **All finished** | | **10,916** | **11,134** |
 
-For comparison, their proofs, which nobody has to read: 189,786 lines.
+For comparison, their proofs, which nobody has to read: 189,718 lines.
 <!-- end lines -->
 
 ## The operations
@@ -82,7 +82,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
-| Core 27 | CloseEmptied | yes | - | not yet | all |
+| Core 27 | CloseEmptied | yes | - | eaf0f58f | all |
 | BufferPools 0 | InitPool | yes | - | 058f2d7b | all |
 | BufferPools 1 | Deposit | yes | - | 058f2d7b | all |
 | BufferPools 2 | Withdraw | yes | - | 058f2d7b | all |
