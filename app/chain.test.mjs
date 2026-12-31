@@ -5,7 +5,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import * as c from 'craze-sdk';
 import { lab, SOL } from '../sdk/test/lab.js';
 import { Exchange, Refused, fillPrice, toPrice } from './chain.mjs';
@@ -67,6 +67,28 @@ test('losing traders are liquidated automatically and the house stays square', a
   const acct = await w.ex.account(a.publicKey); assert.ok(acct.legs.every((l) => l.side === 'flat')); assert.ok(acct.capital > 0n, 'the trader keeps what is left');
   assert.ok((await w.ex.account(w.keys.keeper.publicKey)).legs.every((l) => l.side === 'flat')); w.conserved();
 });
+/** Anyone can add a market of their own to an exchange. Eve holds a crumb in hers, with a price only she sets. */
+async function rigged(w, eve, bob, { pump = false } = {}) {
+  const { L, ex } = w, k = Keypair.generate(), rent = Number(L.svm.minimumBalanceForRentExemption(BigInt(c.SIZE.market))), me = eve.publicKey, a = { dex: ex.dex, market: k.publicKey };
+  L.send([SystemProgram.createAccount({ fromPubkey: me, newAccountPubkey: k.publicKey, space: c.SIZE.market, lamports: rent, programId: P }), c.createMarket(P, { ...a, oracle: me, feeRecipient: me, insuranceAuth: me, bufferAuth: me, initPrice: 1_000_000n, imBps: 10_000n, mmBps: 8000n, liqFeeBps: 0n, tradeFeeBps: 0n, maxMoveBps: 1000n, minMm: 1n })], eve, k);
+  const push = (to) => { L.skip(3n); const m = c.parseMarket(L.read(k.publicKey)); L.send([c.updateOracle(P, { market: k.publicKey, oracle: me, price: c.stepToward(m.price, to, m.maxMoveBps, 3n) })], eve); return c.parseMarket(L.read(k.publicKey)).price; };
+  push(1_000_000n); const [x, y] = [await ex.account(me), await ex.account(bob.publicKey)], other = x.legs.map((l) => l.market);
+  L.send([...other.map((m) => c.refreshLeg(P, { dex: ex.dex, market: m, portfolio: x.key })), c.trade(P, { ...a, long: x.key, longOwner: me, short: y.key, shortOwner: bob.publicKey, mode: c.MODE.net, qty: 1000n, price: 1_000_000n, legMarkets: other })], eve, bob);
+  if (pump) while (push(1_000_000_000_000n) < 1_000_000_000_000n);
+}
+for (const pump of [false, true]) test(`a position in a stranger’s market${pump ? ', with a huge made-up gain,' : ''} does not hide a trader from the liquidator`, async () => {
+  const w = await world(), eve = await w.trader(SOL), bob = await w.trader(SOL), held = async () => (await w.ex.account(eve.publicKey)).legs.filter((l) => l.side !== 'flat' && w.ex.markets.some((m) => m.key.equals(l.market)));
+  await w.trade(eve, 'degen', 'long', 15n * SOL); await rigged(w, eve, bob, { pump });
+  await assert.rejects(w.ex.quote({ owner: eve.publicKey, slug: 'ai', side: 'long', notional: SOL }), refused(/outside CRAZE/));
+  w.scores.degen = 62.5; await w.settle(25); assert.equal((await held()).length, 0); w.conserved();
+});
+test('after a lone trader goes bankrupt, the market opens again by itself', async () => {
+  const w = await world(), a = await w.trader(SOL), b = await w.trader(2n * SOL); await w.trade(a, 'degen', 'long', 15n * SOL);
+  const liquidateAll = w.ex.liquidateAll; w.ex.liquidateAll = async () => 0; w.scores.degen = 58; await w.settle(40); // the liquidator was away while the score fell
+  w.ex.liquidateAll = liquidateAll; await w.settle(2);
+  assert.ok((await w.ex.account(a.publicKey)).legs.every((l) => l.side === 'flat')); assert.equal(w.ex.state.get('degen').status, 'active');
+  assert.ok(w.ex.state.get('degen').house.legs.every((l) => l.side === 'flat'), 'nothing is left behind'); await w.trade(b, 'degen', 'long', SOL); await w.trade(b, 'degen', 'long', 0n, true); w.conserved();
+});
 test('prices that fall behind say so until they have caught up', async () => {
   const w = await world(); assert.equal(w.ex.behind, false); w.scores.ai = 63; await w.settle(); assert.equal(w.ex.behind, true);
   await w.settle(20); assert.equal(w.ex.behind, false); await w.ex.refresh(); assert.ok(Math.abs(Number(w.ex.state.get('ai').price) / 1e6 - 63) < 0.04);
@@ -74,7 +96,7 @@ test('prices that fall behind say so until they have caught up', async () => {
 test('limits: trade size, house exposure, quiet metas and missing scores', async () => {
   const w = await world(), a = await w.trader(20n * SOL), q = (slug, notional, side = 'long') => w.ex.quote({ owner: a.publicKey, slug, side, notional });
   await assert.rejects(q('ai', 1n), refused(/smallest/)); await assert.rejects(q('ai', 50n * SOL), refused(/largest/)); await assert.rejects(q('nope', SOL), refused(/not on-chain/));
-  await w.trade(a, 'ai', 'long', 38n * SOL); await assert.rejects(q('ai', 30n * SOL), refused(/full/)); await assert.rejects(q('ai', SOL, 'short'), refused(/Close your long/));
+  await w.trade(a, 'ai', 'long', 19n * SOL); await assert.rejects(q('ai', 10n * SOL), refused(/full/)); await assert.rejects(q('ai', SOL, 'short'), refused(/Close your long/));
   w.scores.degen = null; await assert.rejects(q('degen', SOL), refused(/paused/)); w.scores.degen = 3; await assert.rejects(q('degen', SOL), refused(/too quiet/));
 });
 test('the relay only passes on CRAZE transactions signed by their owner', async () => {

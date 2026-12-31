@@ -44,10 +44,13 @@ export function initDex(program, { dex, payer, mint = WSOL, decimals = 9 }) {
     pack(0, [bump, decimals, 0], VAULT_RENT));
 }
 
-/** Frozen for ever when the market is created. */
+/**
+ * Frozen for ever when the market is created. `maxStaleness` is how long prices may stop before anyone can start closing the
+ * market for good. 9,000 slots is the most this program allows: about half an hour at the speed Solana ran in December 2026.
+ */
 export const MARKET_DEFAULTS = Object.freeze({
   imBps: 500n, mmBps: 250n, liqFeeBps: 40n, tradeFeeBps: 10n, maxMoveBps: 40n,
-  maxOi: 1_000_000_000n, maxStaleness: 1_500n, minMm: 1_000_000n,
+  maxOi: 1_000_000_000n, maxStaleness: 9_000n, minMm: 1_000_000n,
 });
 export function marketProblem(m) {
   if (m.initPrice <= 0n || m.initPrice > 1_000_000_000_000n) return 'starting price is out of range';

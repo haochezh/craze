@@ -172,7 +172,10 @@ export const SIZE: Readonly<{
 }>;
 export const ONE: 1000000n;
 export function vaultOf(program: any, dex: any): [PublicKey, number];
-/** Frozen for ever when the market is created. */
+/**
+ * Frozen for ever when the market is created. `maxStaleness` is how long prices may stop before anyone can start closing the
+ * market for good. 9,000 slots is the most this program allows: about half an hour at the speed Solana ran in December 2026.
+ */
 export const MARKET_DEFAULTS: Readonly<{
     imBps: 500n;
     mmBps: 250n;
@@ -180,7 +183,7 @@ export const MARKET_DEFAULTS: Readonly<{
     tradeFeeBps: 10n;
     maxMoveBps: 40n;
     maxOi: 1000000000n;
-    maxStaleness: 1500n;
+    maxStaleness: 9000n;
     minMm: 1000000n;
 }>;
 export function updateOracle(program: any, { market, oracle, price }: {

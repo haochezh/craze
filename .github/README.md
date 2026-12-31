@@ -95,7 +95,7 @@ sequenceDiagram
 
 You trade against the house, an account funded by whoever runs CRAZE. Collateral is SOL, held by the Percolator program. Withdrawing needs only your signature.
 
-**If the prices stop,** anyone can start closing a market after about ten minutes. When that finishes, traders can withdraw what they are owed without CRAZE. [This path is tested](../sdk/test/engine.test.js).
+**If the prices stop,** anyone can start closing a market: after about half an hour for new markets, and about six minutes for the ones on devnet now. When that finishes, traders can withdraw what they are owed without CRAZE. [This path is tested](../sdk/test/engine.test.js).
 
 ## Proofs
 

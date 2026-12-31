@@ -31,7 +31,7 @@ async function join1(net) {
     connection = new Connection(env('RPC_URL') || `https://api.${net === 'mainnet' ? 'mainnet-beta' : 'devnet'}.solana.com`, 'confirmed');
     await verifyProgram(connection, net);
     const most = env('MAX_TRADE_SOL');
-    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') }), limits: most ? { maxTrade: BigInt(Math.round(most * 1e9)) } : {} });
+    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') }), limits: { ...(net === 'devnet' ? { exposure: 3n } : {}), ...(most ? { maxTrade: BigInt(Math.round(most * 1e9)) } : {}) } }); // devnet SOL is free, so its small house may stretch further
   }
   const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)), rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) };
   nets.set(net, { exchange, connection, rent }); console.log(`${net}: open with ${exchange.markets.length} markets`);

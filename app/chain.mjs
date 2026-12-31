@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { ComputeBudgetProgram, PublicKey, Transaction } from '@solana/web3.js';
 import * as c from 'craze-sdk';
-export const LIMITS = { spreadBps: 15n, moveBps: 25n, exposure: 3n, minTrade: 10_000_000n, maxTrade: 1_000_000_000n, minScore: 5, quoteMs: 25_000, quietBps: 5n };
+export const LIMITS = { spreadBps: 15n, moveBps: 25n, exposure: 1n, minTrade: 10_000_000n, maxTrade: 1_000_000_000n, minScore: 5, quoteMs: 25_000, quietBps: 5n };
 const BPS = 10_000n, abs = (x) => (x < 0n ? -x : x), max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Refused extends Error {}
@@ -50,7 +50,7 @@ export class Exchange {
     }
     throw Object.assign(new Refused('Solana has not confirmed this yet. Check your account before trying again.'), { signature });
   }
-  /** One transaction moves every market a step toward its live score. Quiet markets are touched every two minutes to stay fresh. */
+  /** One transaction moves every market a step toward its live score. Quiet markets are touched about once a minute to stay fresh. */
   async pushPrices() {
     const ixs = []; let behind = false;
     for (const m of this.markets) {
@@ -69,7 +69,7 @@ export class Exchange {
     const key = await c.portfolioOf(this.program, this.dex, owner), [info] = await this.read([key]);
     return { key, owner, ...(info ? { exists: true, ...c.parsePortfolio(info.data) } : { exists: false, capital: 0n, lockedMm: 0n, mm: 0n, im: 0n, legs: [] }) };
   }
-  /** The largest position each side can open right now, in lamports: the house never carries more than a few times what it holds. */
+  /** The largest position each side can open right now, in lamports: the house never carries more than it holds, so a score has to nearly double before the house can go broke (`exposure`). */
   room(slug) {
     const s = this.state.get(slug), net = s.house.legs.reduce((n, l) => n + (l.side === 'long' ? l.qty : l.side === 'short' ? -l.qty : 0n), 0n);
     const cap = max(0n, c.equity(s.house, this.marketsByKey())) * this.limits.exposure, held = (c.notional(abs(net), s.price) * (net < 0n ? -1n : 1n)), fit = (x) => max(0n, min(this.limits.maxTrade, (x * 99n) / 100n)); // 1% spare for the spread
@@ -96,6 +96,7 @@ export class Exchange {
       if (!held || held.side !== side) throw new Refused('That position is already closed.');
       qty = held.qty;
     } else {
+      if (user.legs.some((l) => !this.markets.some((x) => x.key.equals(l.market)))) throw new Refused('Your account has a position in a market outside CRAZE. Close it there first.');
       if (held && held.side !== side) throw new Refused(`Close your ${held.side} on this meta first.`);
       if (notional < this.limits.minTrade) throw new Refused(`The smallest position is ${Number(this.limits.minTrade) / 1e9} SOL.`);
       if (notional > this.limits.maxTrade) throw new Refused(`The largest position right now is ${Number(this.limits.maxTrade) / 1e9} SOL.`);
@@ -134,18 +135,40 @@ export class Exchange {
     if ([this.house, this.oracle, this.keeper].some((k) => tx.feePayer?.equals(k.publicKey)) || !tx.verifySignatures()) throw new Refused('Your signature is missing or wrong.');
     return this.confirm(raw);
   }
+  /**
+   * When the last trader on a side goes bankrupt, the engine closes the other side's contracts too but leaves its empty
+   * positions behind, and refuses every new trade (code 115) until they are cleared. Anyone may do that, so we do.
+   */
+  async clearEmptied(found) {
+    const byKey = this.marketsByKey(); let done = 0;
+    for (const { pubkey, account } of found) for (const l of c.parsePortfolio(account.data).legs) {
+      const m = byKey[l.market.toBase58()]; if (!m || m.status !== 'active' || l.side === 'flat' || (l.side === 'long' ? m.oiLong : m.oiShort) !== 0n) continue;
+      try { await this.send([c.refreshLeg(this.program, { dex: this.dex, market: l.market, portfolio: pubkey }), c.closeAtFrozenPrice(this.program, { dex: this.dex, market: l.market, portfolio: pubkey })], [this.keeper]); done++; } catch (e) { console.error('clearing', m.slug, c.explain(e).message); }
+    }
+    return done;
+  }
+  portfolios() { return this.connection.getProgramAccounts(this.program, { commitment: 'confirmed', filters: [{ dataSize: c.SIZE.portfolio }, { memcmp: { offset: 24, bytes: this.dex.toBase58() } }] }); }
   /** Closes out accounts below maintenance margin, using the keeper's own account to take over the solvent ones. */
   async liquidateAll() {
-    const found = await this.connection.getProgramAccounts(this.program, { commitment: 'confirmed', filters: [{ dataSize: c.SIZE.portfolio }, { memcmp: { offset: 24, bytes: this.dex.toBase58() } }] });
-    const byKey = this.marketsByKey(), ours = new Set([this.keeperPortfolio.toBase58(), ...this.markets.map((m) => m.house.toBase58())]); let done = 0;
-    for (const { pubkey, account } of found) {
-      const p = c.parsePortfolio(account.data), legs = p.legs.filter((l) => l.side !== 'flat');
-      if (ours.has(pubkey.toBase58()) || !legs.length || legs.some((l) => !byKey[l.market.toBase58()])) continue;
-      const worth = c.equity(p, byKey), need = legs.reduce((n, l) => { const m = byKey[l.market.toBase58()]; return n + max((c.notional(l.qty, m.price) * m.mmBps) / BPS, m.minMm); }, 0n);
+    const found = await this.portfolios();
+    const byKey = this.marketsByKey(), ours = new Set([this.keeperPortfolio.toBase58(), ...this.markets.map((m) => m.house.toBase58())]); let done = 0, bankrupt = false;
+    // Anyone can add a market to an exchange and set its price, so positions there never excuse an account from being checked.
+    const people = found.map(({ pubkey, account }) => ({ pubkey, p: c.parsePortfolio(account.data) })).filter((x) => !ours.has(x.pubkey.toBase58())), strange = [...new Set(people.filter(({ p }) => p.legs.some((l) => l.side !== 'flat' && byKey[l.market.toBase58()])).flatMap(({ p }) => p.legs.map((l) => l.market.toBase58())).filter((k) => !byKey[k]))];
+    const theirs = Object.fromEntries((strange.length ? await this.read(strange.map((k) => new PublicKey(k))) : []).map((x, i) => [strange[i], x && { ...c.parseMarket(x.data), stranger: true }]));
+    for (const { pubkey, p } of people) {
+      const at = (l) => byKey[l.market.toBase58()] ?? theirs[l.market.toBase58()], legs = p.legs.filter((l) => l.side !== 'flat'), known = legs.filter((l) => !at(l)?.stranger), mixed = p.legs.some((l) => at(l)?.stranger);
+      if (!known.length || p.legs.some((l) => !at(l))) continue;
+      const worth = p.legs.reduce((n, l) => { const pnl = l.gain + c.unsettled(l, at(l)); return n + (at(l).stranger ? min(0n, pnl) : pnl); }, p.capital + p.lockedMm), need = legs.reduce((n, l) => { const m = at(l); return n + max((c.notional(l.qty, m.price) * m.mmBps) / BPS, m.minMm); }, 0n);
       if (worth >= need) continue;
-      const leg = legs.sort((a, b) => Number(c.notional(b.qty, byKey[b.market.toBase58()].price) - c.notional(a.qty, byKey[a.market.toBase58()].price)))[0];
-      try { await this.liquidateLeg(pubkey, leg, legs, worth > 0n); done++; } catch (e) { console.error('liquidation', pubkey.toBase58().slice(0, 8), c.explain(e).message); }
+      const size = (l) => c.notional(l.qty, at(l).price), leg = known.reduce((a, l) => (size(l) > size(a) ? l : a)), solvent = worth > 0n;
+      try {
+        // With a stranger's market in the account our sums can be off, so if the engine refuses one way out we try the other.
+        await this.liquidateLeg(pubkey, leg, legs, solvent).catch((e) => { if (!mixed) throw e; bankrupt = true; return this.liquidateLeg(pubkey, leg, legs, !solvent); });
+        done++; if (!solvent) bankrupt = true;
+      } catch (e) { console.error('liquidation', pubkey.toBase58().slice(0, 8), c.explain(e).message); }
     }
+    if (bankrupt) await this.refresh();
+    await this.clearEmptied(bankrupt ? await this.portfolios() : found);
     return done;
   }
   async liquidateLeg(portfolio, leg, legs, solvent) {
