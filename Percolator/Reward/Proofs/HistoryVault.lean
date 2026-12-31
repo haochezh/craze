@@ -65,9 +65,9 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
       rw [is] at h
       rw [signers]
       exact not_signed addresses h signed
-    · intro d _ is ok inv start _ _ reward
-      rw [← is] at start reward ⊢
-      exact settle_money d ok start (settle_blank d ok) reward
+    · intro d _ is ok inv start alone _ reward
+      rw [← is] at start alone reward ⊢
+      exact settle_money d ok start (settle_blank d ok) (fun _ => alone) reward
     · intro d _ is signers ok inv start _ _ reward
       rw [← is] at start reward ⊢
       refine claim_money d ok start (claim_blank d ok) (fun auth h => ?_) reward

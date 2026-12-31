@@ -490,7 +490,8 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
       · rw [vaultSame, vaultNow]
         exact quote.unfrozen
     exact ready.next (History.books_settle s ok program books zeroed)
-      (History.settle_money s ok ready.before zeroed) (fun k _ => (looks k).2.2.1) (fun k => .inl (looks k).2.2.1)
+      (History.settle_money s ok ready.before zeroed (fun other => absurd configKey other))
+      (fun k _ => (looks k).2.2.1) (fun k => .inl (looks k).2.2.1)
       reward' records rate order'
   have receipts : ∀ b ∈ all, s.after.acctOrEmpty b.1 = c.acctOrEmpty b.1 := fun b member => by
     have is := (open_ b member).1.1
