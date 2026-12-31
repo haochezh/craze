@@ -2,8 +2,8 @@
  * craze-sdk: trade CRAZE markets on Percolator, Anatoly Yakovenko's perpetuals engine for Solana.
  *
  * Byte layouts and account orders follow aeyakovenko/percolator-lean and percolator-cli (Apache-2.0). See NOTICE.
- * Money is in lamports of wrapped SOL. Sizes ("qty") and prices have six decimals, so a score of 66.0 is 66_000_000
- * and notional (lamports) = qty * price / 1e6.
+ * Money is in USDC's smallest unit, so 1_000_000 is one dollar. Sizes ("qty") and prices have six decimals too: a score
+ * of 66.0 is 66_000_000, and notional = qty * price / 1e6.
  */
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.js';
 
@@ -12,8 +12,10 @@ export const PERCOLATOR_MAINNET = new PublicKey('5wKJyhyfQg7gWXkk6s8pMCCLBAFwzXJ
 export const PERCOLATOR_SHA256 = '02ac408ab31285572d2da7a64c628ac7b5432a99470f1c15376c1e3853fc26bf';
 /** Length of the program in bytes. */
 export const PERCOLATOR_BYTES = 265_912;
-export const WSOL = new PublicKey('So11111111111111111111111111111111111111112');
+/** Circle's USDC on Solana mainnet. This engine refuses wrapped SOL as an exchange's money (percolator-lean#409). */
+export const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
 export const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+export const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 export const SIZE = Object.freeze({ dex: 80, market: 456, portfolio: 904 });
 export const ONE = 1_000_000n;
 const HEADER = 136, LEG = 96, MAX_LEGS = 8;
@@ -46,9 +48,12 @@ export function inOrder(...lists) {
 }
 
 // ------------------------------------------------------------------ setup
-/** `dex` signs too: it is a new account. */
-export const initDex = (program, { dex, payer, mint = WSOL }) =>
-  ix(program, [w(dex, true), w(payer, true), r(mint), w(vaultOf(program, dex)[0]), r(TOKEN_PROGRAM), r(SystemProgram.programId)], pack(0, [0]));
+/**
+ * `dex` signs too: it is a new account. `allowFreeze` accepts money whose issuer can freeze accounts. USDC is like that, so
+ * it needs it, and it means Circle could freeze the vault. Without it the engine takes only money that nobody can freeze.
+ */
+export const initDex = (program, { dex, payer, mint = USDC, allowFreeze = true }) =>
+  ix(program, [w(dex, true), w(payer, true), r(mint), w(vaultOf(program, dex)[0]), r(TOKEN_PROGRAM), r(SystemProgram.programId)], pack(0, [allowFreeze ? 1 : 0]));
 
 /**
  * Frozen for ever when the market is created. `maxStaleness` is how long prices may stop before anyone can start closing
@@ -56,7 +61,7 @@ export const initDex = (program, { dex, payer, mint = WSOL }) =>
  */
 export const MARKET_DEFAULTS = Object.freeze({
   imBps: 500n, mmBps: 250n, liqFeeBps: 40n, tradeFeeBps: 10n, maxMoveBps: 40n,
-  maxOi: 1_000_000_000n, maxStaleness: 100_000n, minMm: 1_000_000n,
+  maxOi: 1_000_000_000n, maxStaleness: 100_000n, minMm: 100_000n,
 });
 const up = (x) => ceilDiv(x, BPS);
 export function marketProblem(m) {
@@ -70,7 +75,7 @@ export function marketProblem(m) {
   return null;
 }
 /** `market` signs: it is a new account. It has no price, and cannot be traded, until the first `updateOracle` in a later block. */
-export function createMarket(program, { dex, market, oracle, feeRecipient, insuranceAuth, bufferAuth, rentTo, mint = WSOL, ...rest }) {
+export function createMarket(program, { dex, market, oracle, feeRecipient, insuranceAuth, bufferAuth, rentTo, mint = USDC, ...rest }) {
   const m = { ...MARKET_DEFAULTS, ...rest };
   const bad = marketProblem(m);
   if (bad) throw new RangeError(`createMarket: ${bad}`);
@@ -96,7 +101,7 @@ export function stepToward(mark, target, maxMoveBps, slotsSince) {
 // ------------------------------------------------------------------ accounts and money
 /** `portfolio` signs: it is a new account. */
 export const initPortfolio = (program, { dex, portfolio, owner }) => ix(program, [r(dex), w(portfolio, true), r(owner, true)], pack(5));
-const cash = (op, zeroIsAll = false) => (program, { dex, account, authority, token, amount, mint = WSOL, legs = [] }) => {
+const cash = (op, zeroIsAll = false) => (program, { dex, account, authority, token, amount, mint = USDC, legs = [] }) => {
   if (u64('amount', amount) === 0n && !zeroIsAll) throw new RangeError('amount must be more than zero');
   return ix(program, [r(dex), w(account), r(authority, true), w(token), r(mint), w(vaultOf(program, dex)[0]), r(TOKEN_PROGRAM), ...inOrder(legs).map((m) => r(m.market))], pack(op, amount));
 };
@@ -156,7 +161,7 @@ const at = (b) => { const v = Buffer.from(b); return { n: (o) => v.readBigUInt64
 function expect(d, magic, size) { if (d.magic !== magic || d.len !== size) throw new Error(`not a Percolator ${magic} account`); }
 export function parseDex(data) {
   const d = at(data); expect(d, 'PDEX', SIZE.dex);
-  return { decimals: d.b(5), mint: d.k(8), vault: d.k(40), nextMarketId: d.n(72) };
+  return { decimals: d.b(5), allowFreeze: d.b(6) === 1, mint: d.k(8), vault: d.k(40), nextMarketId: d.n(72) };
 }
 export const STATUS = ['active', 'winding down', 'resolved', 'closed'];
 export function parseMarket(data) {
@@ -183,7 +188,7 @@ export function contracts(leg, market) {
   const [all, units] = leg.side === 'long' ? [market.oiLong, market.rawLong] : [market.oiShort, market.rawShort];
   return units <= all ? leg.qty : (leg.qty * all) / units;
 }
-/** Profit or loss the engine has not yet settled into the portfolio, in lamports. */
+/** Profit or loss the engine has not yet settled into the portfolio. */
 export function unsettled(leg, market) {
   if (leg.side === 'flat') return 0n;
   const d = (leg.side === 'long' ? market.kLong : market.kShort) - leg.entryK, den = ONE * K_SCALE;
@@ -193,15 +198,15 @@ export function unsettled(leg, market) {
 export function equity(portfolio, marketsByKey) {
   return portfolio.legs.reduce((sum, l) => sum + l.gain + unsettled(l, marketsByKey[l.market.toBase58()]), portfolio.capital + portfolio.lockedMm);
 }
-/** Every lamport the engine has written down as belonging to somebody. The vault can never hold less. */
+/** Every unit of money the engine has written down as belonging to somebody. The vault can never hold less. */
 export const onTheBooks = (portfolios, markets) => portfolios.reduce((n, p) => n + p.capital + p.lockedMm, 0n) + markets.reduce((n, m) => n + m.pool + m.insurance + m.buffer + m.fees, 0n);
 export const notional = (qty, price) => ceilDiv(qty * price, ONE);
-export const qtyFor = (lamports, price) => (lamports * ONE) / price;
+export const qtyFor = (money, price) => (money * ONE) / price;
 
 export const ERRORS = Object.freeze({
   100: 'That account is not a Percolator account.', 101: 'This market is not open for trading.', 102: 'That key is not allowed to do this.', 103: 'The engine rejected those numbers.',
   104: 'The price moved too far in one step.', 105: 'Prices are still live, so the market cannot be wound down.', 106: 'Prices are out of date. Try again in a moment.',
-  107: 'Not enough free SOL for that size.', 108: 'Not enough SOL in the account.', 109: 'The same account was used twice.', 111: 'That account belongs to another wallet.',
+  107: 'Not enough free USDC for that size.', 108: 'Not enough USDC in the account.', 109: 'The same account was used twice.', 111: 'That account belongs to another wallet.',
   114: 'This market is full.', 116: 'That position is healthy, so it cannot be liquidated.', 118: 'There is still an open position.', 119: 'Empty the account before closing it.',
   121: 'That position is on the other side.', 122: 'A position was out of date. Try again.', 125: 'There is no position on that market.', 126: 'The price was already updated in this block. Try again.', 130: 'The price moved past your limit.',
 });
@@ -214,7 +219,6 @@ export function explain(error) {
 }
 
 // ------------------------------------------------------------------ whole transactions
-const CASH = 'craze-cash';
 /**
  * The key that opens a wallet's CRAZE account on an exchange. Anyone can work it out from the wallet alone, and that is fine:
  * it signs once, when the account is created, and has no power over the account after that. Only the wallet does.
@@ -233,29 +237,32 @@ export async function findPortfolio(program, dex, owner, read) {
   }
   throw new Error('no free address for this account');
 }
-const cashOf = (dex, owner) => PublicKey.createWithSeed(owner, CASH + dex.toBase58().slice(0, 16), TOKEN_PROGRAM);
-export const initToken = (account, owner, mint) => ix(TOKEN_PROGRAM, [w(account), r(mint)], pack(18, owner.toBuffer()));
-export const closeToken = (account, owner) => ix(TOKEN_PROGRAM, [w(account), w(owner), r(owner, true)], pack(9));
-const tempCash = async (dex, owner, rent, lamports) => {
-  const account = await cashOf(dex, owner);
-  return { account, open: [SystemProgram.createAccountWithSeed({ fromPubkey: owner, basePubkey: owner, seed: CASH + dex.toBase58().slice(0, 16), newAccountPubkey: account, space: 165, lamports: Number(rent + lamports), programId: TOKEN_PROGRAM }), initToken(account, owner, WSOL)], close: closeToken(account, owner) };
-};
+/** Plain token instructions: move money you own, or make some if the mint's key is yours, as for test money. */
+export const sendTokens = ({ from, to, owner, amount }) => ix(TOKEN_PROGRAM, [w(from), w(to), r(owner, true)], pack(3, u64('amount', amount)));
+export const mintTokens = ({ mint, to, authority, amount }) => ix(TOKEN_PROGRAM, [w(mint), w(to), r(authority, true)], pack(7, u64('amount', amount)));
+/** What a token account holds. 0 if there is no account. */
+export const tokensIn = (data) => (data?.length === 165 ? Buffer.from(data).readBigUInt64LE(64) : 0n);
+/** The account that holds a wallet's USDC, at the same address in every Solana app. */
+export const tokenAccountOf = (owner, mint = USDC) => PublicKey.findProgramAddressSync([owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0];
+/** Creates that account if the wallet does not have it yet. */
+export const openTokenAccount = ({ payer, owner = payer, mint = USDC }) =>
+  ix(ATA_PROGRAM, [w(payer, true), w(tokenAccountOf(owner, mint)), r(owner), r(mint), r(SystemProgram.programId), r(TOKEN_PROGRAM)], pack(1));
 /**
- * Moves plain SOL from a wallet into its CRAZE account, creating the account the first time. Rents come from the RPC.
- * Returns { instructions, signers }: the wallet signs, and so do the `signers`, which are only there for a new account.
+ * Moves USDC from a wallet into its CRAZE account, creating that account the first time (`rent` is what the RPC asks for
+ * SIZE.portfolio). Returns { instructions, signers }: the wallet signs, and so do the `signers`, who only exist for a new account.
  */
-export async function depositSol(program, { dex, owner, lamports, exists, n = 0, rent }) {
-  const k = await portfolioKey(program, dex, owner, n), portfolio = k.publicKey, cash = await tempCash(dex, owner, rent.token, u64('lamports', lamports));
+export async function depositUsdc(program, { dex, owner, amount, exists, n = 0, rent, mint = USDC }) {
+  const k = await portfolioKey(program, dex, owner, n), portfolio = k.publicKey;
   return { signers: exists ? [] : [k], instructions: [
-    ...(exists ? [] : [SystemProgram.createAccount({ fromPubkey: owner, newAccountPubkey: portfolio, space: SIZE.portfolio, lamports: Number(rent.portfolio), programId: program }), initPortfolio(program, { dex, portfolio, owner })]),
-    ...cash.open, deposit(program, { dex, account: portfolio, authority: owner, token: cash.account, amount: lamports }), cash.close,
+    ...(exists ? [] : [SystemProgram.createAccount({ fromPubkey: owner, newAccountPubkey: portfolio, space: SIZE.portfolio, lamports: Number(rent), programId: program }), initPortfolio(program, { dex, portfolio, owner })]),
+    deposit(program, { dex, account: portfolio, authority: owner, token: tokenAccountOf(owner, mint), amount, mint }),
   ] };
 }
 /** Only the wallet's own signature is needed: CRAZE cannot block it or do it for you. Pass all legs of the account. */
-export async function withdrawSol(program, { dex, owner, lamports, legs = [], n = 0, rent }) {
-  const portfolio = (await portfolioKey(program, dex, owner, n)).publicKey, cash = await tempCash(dex, owner, rent.token, 0n);
-  return [...cash.open, ...(legs.length ? [refresh(program, { dex, portfolio, legs })] : []),
-    withdraw(program, { dex, account: portfolio, authority: owner, token: cash.account, amount: lamports, legs }), cash.close];
+export async function withdrawUsdc(program, { dex, owner, amount, legs = [], n = 0, mint = USDC }) {
+  const portfolio = (await portfolioKey(program, dex, owner, n)).publicKey;
+  return [openTokenAccount({ payer: owner, mint }), ...(legs.length ? [refresh(program, { dex, portfolio, legs })] : []),
+    withdraw(program, { dex, account: portfolio, authority: owner, token: tokenAccountOf(owner, mint), amount, legs, mint })];
 }
 /** One trade between a trader and the house. One house account can face longs and shorts on the same market. */
 export function tradeWithHouse(program, { dex, market, marketId, user, house, side, close = false, qty, price }) {

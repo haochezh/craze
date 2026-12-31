@@ -1,4 +1,4 @@
-import { $, el, dots, S, live, choose, start, failed, onChange, refresh, liveChart, keyed, shown, stats, statsHTML, wireRange, ticket, trends, ago, out, pic, stack, tick, kind, change, hint, pcText, dir, money, sol, signed, stale } from '/core.js';
+import { $, el, dots, S, live, choose, start, failed, onChange, refresh, liveChart, keyed, shown, stats, statsHTML, wireRange, ticket, trends, ago, out, pic, stack, tick, kind, change, hint, pcText, dir, money, usd, stale } from '/core.js';
 import { R, NAME, real, begin, setNet, lastNet, positions, closeReal, openAccount, openConnect, label, chain } from '/real.js';
 $('#stats').innerHTML = statsHTML; wireRange($('#stats')); liveChart($('#chart')); const order = ticket($('#ticket'), { real });
 S.lines = m => positions().filter(p => p.slug === m.slug && p.entry);
@@ -13,9 +13,9 @@ const go = (slug, side) => { choose(slug); if (side) order.side(side); if (locat
 $('#nDev').onclick = () => setNet('devnet'); $('#nMain').onclick = () => setNet('mainnet');
 $('#who').onclick = () => R.me ? openAccount() : openConnect();
 onChange(() => {
-  const c = chain(), a = R.acct, L = 1e9, main = R.net === 'mainnet'; $('#nDev').setAttribute('aria-pressed', !main); $('#nMain').setAttribute('aria-pressed', main); if ($('#who').dataset.t !== label()) { $('#who').dataset.t = label(); $('#who').replaceChildren(...(R.me?.kind === 'guest' ? [el('span', { className: 'gst', textContent: 'Guest ' })] : []), label().replace('Guest ', '')); }
-  $('#strip').classList.toggle('real', main); $('#strip').textContent = !c ? `${NAME[R.net]} isn’t open yet.${main ? ' Devnet is the same market with free SOL.' : ''}` : c.cluster === 'local' ? `Simulator standing in for ${R.net}. Nothing here is on Solana.` : main ? 'Mainnet. This is real SOL, and the engine is unaudited, so only trade what you can lose.' : 'Devnet is Solana’s test network. The SOL here is free and worth nothing.';
-  $('#bal').textContent = a ? sol(Number(a.free) / L) : '–'; $('#worth').textContent = a ? sol(Number(a.equity) / L) : '–';
+  const c = chain(), a = R.acct, L = 1e6, main = R.net === 'mainnet'; $('#nDev').setAttribute('aria-pressed', !main); $('#nMain').setAttribute('aria-pressed', main); if ($('#who').dataset.t !== label()) { $('#who').dataset.t = label(); $('#who').replaceChildren(...(R.me?.kind === 'guest' ? [el('span', { className: 'gst', textContent: 'Guest ' })] : []), label().replace('Guest ', '')); }
+  $('#strip').classList.toggle('real', main); $('#strip').textContent = !c ? `${NAME[R.net]} isn’t open yet.${main ? ' Devnet is the same market with free test dollars.' : ''}` : c.cluster === 'local' ? `Simulator standing in for ${R.net}. Nothing here is on Solana.` : main ? 'Mainnet. This is real USDC, and the engine is unaudited, so only trade what you can lose.' : 'Devnet is Solana’s test network. The dollars here are free and worth nothing.';
+  $('#bal').textContent = a ? usd(Number(a.free) / L) : '–'; $('#worth').textContent = a ? usd(Number(a.equity) / L) : '–';
 });
 
 /* ---------- trade ---------- */
@@ -31,12 +31,12 @@ onChange(m => {
     (n, q) => { const c = change(q); n.setAttribute('aria-pressed', q.slug === m.slug); dots($('.n', n), shown(q).toFixed(1)); $('em', n).style.setProperty('--w', `${q.score}%`); $('small', n).textContent = pcText(c.pc); $('small', n).className = dir(c.pc); });
   stats($('#stats'), m); $('#hint').textContent = hint(m);
   $('#coinT').textContent = `Top ${tick(m)} coins`; coins($('#coins'), m.top);
-  const list = positions().map(p => ({ id: `${R.net}-${p.slug}`, p, side: p.side, name: p.name, sub: `${sol(p.size)} position`, entry: p.entry, now: p.price, gain: p.gain, liq: p.liquidation }));
+  const list = positions().map(p => ({ id: `${R.net}-${p.slug}`, p, side: p.side, name: p.name, sub: `${usd(p.size)} position`, entry: p.entry, now: p.price, gain: p.gain, liq: p.liquidation }));
   if (!list.length) { $('#pos').replaceChildren(el('p', { textContent: R.me ? `No positions open on ${R.net}.` : `Connect a wallet or play as a guest to trade on ${R.net}.` })); return; }
   if ($('#pos>p')) $('#pos').replaceChildren();
   keyed($('#pos'), list, x => x.id, () => el('article', {}, cell(''), cell('Entry'), cell('Now'), cell(''), el('button', { type: 'button', className: 'pill', textContent: 'Close' })), (n, x) => {
     const [a, b, c, d, btn] = n.children; a.firstChild.textContent = `${x.side === 'long' ? 'Long' : 'Short'} ${x.name}`; a.firstChild.className = x.side === 'long' ? 'up' : 'down'; a.lastChild.textContent = x.sub; b.firstChild.textContent = x.entry ? x.entry.toFixed(2) : '–'; if (x.liq != null) b.lastChild.textContent = x.liq > 1 && x.liq < 100 ? `Entry · liq ${x.liq.toFixed(1)}` : 'Entry';
-    c.firstChild.textContent = x.now ? x.now.toFixed(2) : '–'; d.firstChild.textContent = `${signed(x.gain, 3)} SOL`; d.firstChild.className = x.gain < 0 ? 'down' : 'up'; d.lastChild.textContent = 'Profit or loss';
+    c.firstChild.textContent = x.now ? x.now.toFixed(2) : '–'; d.firstChild.textContent = `${x.gain > 0 ? '+' : ''}${usd(x.gain)}`; d.firstChild.className = x.gain < 0 ? 'down' : 'up'; d.lastChild.textContent = 'Profit or loss';
     btn.disabled = closing.has(x.id); btn.textContent = closing.has(x.id) ? 'Closing' : 'Close'; btn.onclick = async () => { closing.add(x.id); refresh(); await closeReal(x.p); closing.delete(x.id); refresh(); };
   });
 });

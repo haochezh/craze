@@ -9,7 +9,7 @@ import { RULES } from './score.mjs';
 import { DAYS, Feed, readJson } from './feed.mjs';
 import { Trends } from './trends.mjs';
 import { Exchange, Refused } from './chain.mjs';
-import { GENESIS, PROGRAM, loadKeys, verifyProgram } from './setup.mjs';
+import { GENESIS, MINT, PROGRAM, loadKeys, verifyProgram } from './setup.mjs';
 import { headers } from './headers.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url)), site = join(root, 'site'), data = process.env.DATA_DIR || join(root, 'data');
@@ -27,13 +27,13 @@ async function join1(net) {
   else {
     const deployment = await readJson(join(root, 'deployments', `${net}.json`), null);
     if (!deployment) return console.log(`${net}: no exchange yet. Run: npm run setup -- --cluster ${net}`);
-    if (deployment.cluster !== net || deployment.program !== PROGRAM[net]) throw new Error(`deployments/${net}.json is not for ${net}`);
+    if (deployment.cluster !== net || deployment.program !== PROGRAM[net] || deployment.mint !== MINT[net]) throw new Error(`deployments/${net}.json is not for ${net}`);
     connection = new Connection(env('RPC_URL') || `https://api.${net === 'mainnet' ? 'mainnet-beta' : 'devnet'}.solana.com`, 'confirmed');
     await verifyProgram(connection, net);
-    const most = env('MAX_TRADE_SOL');
-    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') }), limits: { ...(net === 'devnet' ? { exposure: 3n } : {}), ...(most ? { maxTrade: BigInt(Math.round(most * 1e9)) } : {}) } }); // devnet SOL is free, so its small house may stretch further
+    const most = env('MAX_TRADE_USD') || (net === 'devnet' ? 5000 : 0), { bank, ...keys } = await loadKeys(join(root, '..', '.keys', net), { secret: env('KEYS') });
+    exchange = new Exchange({ connection, deployment, program: deployment.program, live, ...keys, bank: net === 'mainnet' ? null : bank, limits: most ? { maxTrade: BigInt(Math.round(most * 1e6)) } : {} }); // only play money can be handed out
   }
-  const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)), rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) };
+  const size = async (n) => BigInt(await connection.getMinimumBalanceForRentExemption(n)), rent = { token: await size(165), portfolio: await size(c.SIZE.portfolio) }; // in lamports
   nets.set(net, { exchange, connection, rent }); console.log(`${net}: open with ${exchange.markets.length} markets`);
   every(() => (exchange.behind ? 2e3 : 1e4), `${net} exchange`, // catches up quickly in a fast move, then goes back to resting
     async () => { await exchange.tick(); publish(); });
@@ -44,22 +44,25 @@ const opening = async (net) => { try { await join1(net); } catch (e) { console.e
 // ------------------------------------------------------------------ what the site reads
 const DAY = 864e5, recent = (h) => h.filter((p) => Date.now() - p[0] < DAY), older = (h) => thin(h.filter((p) => Date.now() - p[0] >= DAY), 160).map((p) => p.slice(0, 2));
 const thin = (h, most = 240) => { const n = Math.ceil(h.length / most); return h.filter((_, i) => i % n === 0 || i === h.length - 1); };
-const chain = ({ exchange: x, rent }, net) => ({ net, cluster: x.cluster, program: x.program.toBase58(), dex: x.dex.toBase58(), healthy: Date.now() - (x.healthy || 0) < 9e4, spreadBps: x.limits.spreadBps, minTrade: x.limits.minTrade, maxTrade: x.limits.maxTrade, rent,
+const chain = ({ exchange: x, rent }, net) => ({ net, cluster: x.cluster, program: x.program.toBase58(), dex: x.dex.toBase58(), mint: x.mint.toBase58(), test: !!x.bank, healthy: Date.now() - (x.healthy || 0) < 9e4, spreadBps: x.limits.spreadBps, minTrade: x.limits.minTrade, maxTrade: x.limits.maxTrade, rent,
   markets: Object.fromEntries(x.markets.filter((m) => x.state.has(m.slug)).map((m) => { const s = x.state.get(m.slug); return [m.slug, { key: m.key.toBase58(), status: s.status, price: Number(s.price) / 1e6, imBps: s.imBps, mmBps: s.mmBps, feeBps: s.tradeFeeBps, open: c.notional(s.oiLong, s.price), room: x.room(m.slug) }]; })) });
 const chains = () => Object.fromEntries([...nets].map(([n, v]) => [n, chain(v, n)]));
 const metas = () => ({ since: feed.db.since, updated: feed.db.updated, now: Date.now(), rules: RULES, days: DAYS, chains: chains(), metas: feed.list().map(({ seen, hist, ...m }) => ({ ...m, open: feed.isOpen(m), stories: trends.db.metas[m.slug]?.stories ?? null, hist: thin(recent(hist)), old: older(hist) })) });
 const tick = () => ({ now: Date.now(), updated: feed.db.updated, chains: chains(), metas: feed.list().map((m) => ({ slug: m.slug, at: m.at, score: m.score, base: m.base, heat: m.heat, share: m.share, v24: m.v24, v1: m.v1, coins: m.coins, open: feed.isOpen(m) })) });
 const account = async ({ exchange, connection }, owner) => {
-  const [a, wallet] = await Promise.all([exchange.account(owner), connection.getBalance(owner, 'confirmed')]), by = exchange.marketsByKey();
-  return { owner: owner.toBase58(), portfolio: a.key.toBase58(), exists: a.exists, wallet, capital: a.capital, equity: c.equity(a, by), free: a.exists ? free(a, by) : 0n, maintenance: maintenance(a, by),
-    positions: a.legs.filter((l) => l.side !== 'flat').map((l) => { const m = by[l.market.toBase58()], pnl = c.unsettled(l, m) + l.gain; return { slug: m?.slug, market: l.market.toBase58(), side: l.side, qty: l.qty, price: Number(m?.price ?? 0n) / 1e6, size: m ? c.notional(l.qty, m.price) : 0n, unsettled: pnl, liquidation: m ? liquidation(a, l, m, by) : null }; }) };
+  const [a, sol, [purse]] = await Promise.all([exchange.account(owner), connection.getBalance(owner, 'confirmed'), exchange.read([c.tokenAccountOf(owner, exchange.mint)])]), by = exchange.marketsByKey();
+  return { owner: owner.toBase58(), portfolio: a.key.toBase58(), n: a.n, exists: a.exists, sol, opened: !!purse, wallet: c.tokensIn(purse?.data), capital: a.capital, equity: worth(a, by), free: a.exists ? free(a, by) : 0n, maintenance: maintenance(a, by),
+    legs: a.legs.map((l) => ({ market: l.market.toBase58(), marketId: l.marketId })), // what a withdrawal has to pass along
+    positions: a.legs.filter((l) => l.side !== 'flat').map((l) => { const m = by[l.market.toBase58()], pnl = (m ? c.unsettled(l, m) : 0n) + l.gain; return { slug: m?.slug, market: l.market.toBase58(), side: l.side, qty: m ? c.contracts(l, m) : l.qty, price: Number(m?.price ?? 0n) / 1e6, size: m ? c.notional(c.contracts(l, m), m.price) : 0n, unsettled: pnl, liquidation: m ? liquidation(a, l, m, by) : null }; }) };
 };
-const free = (a, by) => { const v = c.equity(a, by), im = a.legs.filter((l) => l.side !== 'flat').reduce((n, l) => { const m = by[l.market.toBase58()], x = (c.notional(l.qty, m.price) * m.imBps) / 10000n + 1n; return n + (x > m.minMm ? x : m.minMm); }, 0n); const f = (v < a.capital + a.lockedMm ? v : a.capital + a.lockedMm) - im; return f > 0n ? f : 0n; };
-const maintenance = (a, by) => a.legs.filter((l) => l.side !== 'flat').reduce((n, l) => { const m = by[l.market.toBase58()], x = (c.notional(l.qty, m.price) * m.mmBps) / 10000n + 1n; return n + (x > m.minMm ? x : m.minMm); }, 0n);
+const ours = (a, by) => a.legs.filter((l) => by[l.market.toBase58()]), margin = (a, by, rate) => ours(a, by).filter((l) => l.side !== 'flat').reduce((n, l) => { const m = by[l.market.toBase58()], x = (c.notional(c.contracts(l, m), m.price) * m[rate]) / 10000n + 1n; return n + (x > m.minMm ? x : m.minMm); }, 0n);
+const worth = (a, by) => c.equity({ ...a, legs: ours(a, by) }, by), maintenance = (a, by) => margin(a, by, 'mmBps');
+/** What can be withdrawn or traded with now: losses count at once, gains only when the engine has paid them out. */
+const free = (a, by) => { const v = ours(a, by).reduce((n, l) => { const pnl = c.unsettled(l, by[l.market.toBase58()]) + l.gain; return pnl < 0n ? n + pnl : n; }, a.capital + a.lockedMm) - margin(a, by, 'imBps'); return v < 0n ? 0n : v < a.capital + a.lockedMm ? v : a.capital + a.lockedMm; };
 /** Score at which this position would be liquidated if nothing else in the account changed. */
 const liquidation = (a, leg, m, by) => {
-  const cushion = Number(c.equity(a, by) - maintenance(a, by));
-  const q = Number(leg.qty) / 1e6, mm = Number(m.mmBps) / 1e4, d = cushion / (q * (leg.side === 'long' ? 1 - mm : 1 + mm)), p = (Number(m.price) + (leg.side === 'long' ? -d : d)) / 1e6;
+  const cushion = Number(worth(a, by) - maintenance(a, by));
+  const q = Number(c.contracts(leg, m)) / 1e6, mm = Number(m.mmBps) / 1e4, d = cushion / (q * (leg.side === 'long' ? 1 - mm : 1 + mm)), p = (Number(m.price) + (leg.side === 'long' ? -d : d)) / 1e6;
   return p > 0 ? p : 0;
 };
 
@@ -70,10 +73,11 @@ const limited = (req, cost, cap) => { const ip = (ipHeader && String(req.headers
 const body = (req) => new Promise((ok, no) => { let s = ''; req.setEncoding('utf8'); req.on('data', (d) => { s += d; if (s.length > 6000) { no(new Refused('That request is too large.')); req.destroy(); } }).on('end', () => { try { const v = JSON.parse(s); v && typeof v === 'object' ? ok(v) : no(new Refused('That request is not valid.')); } catch { no(new Refused('That request is not valid.')); } }).on('error', no); });
 const key = (v) => { try { const k = new PublicKey(String(v)); if (PublicKey.isOnCurve(k.toBytes())) return k; } catch { /* below */ } throw new Refused('That is not a wallet address.'); };
 const bytes = (v) => { if (typeof v !== 'string' || !/^[A-Za-z0-9+/=]{100,2000}$/.test(v)) throw new Refused('That transaction is not valid.'); return Buffer.from(v, 'base64'); };
-const lamports = (v) => { if (typeof v !== 'string' || !/^\d{1,18}$/.test(v)) throw new Refused('Enter an amount.'); return BigInt(v); };
+const money = (v) => { if (typeof v !== 'string' || !/^\d{1,18}$/.test(v)) throw new Refused('Enter an amount.'); return BigInt(v); };
 const POST = {
-  quote: async (exchange, b) => { const slug = String(b.slug), close = b.close === true; return exchange.quote({ owner: key(b.owner), slug, side: b.side, close, notional: close ? 0n : lamports(b.notional) }); },
+  quote: async (exchange, b) => { const slug = String(b.slug), close = b.close === true; return exchange.quote({ owner: key(b.owner), slug, side: b.side, close, notional: close ? 0n : money(b.notional) }); },
   fill: async (exchange, b) => ({ signature: await exchange.fill(String(b.id), bytes(b.tx)) }),
+  claim: async (exchange, b) => exchange.claim(key(b.owner)),
   relay: async (exchange, b) => ({ signature: await exchange.relay(bytes(b.tx)) }),
 };
 const listeners = new Set(), publish = () => { const s = `data: ${JSON.stringify(tick(), (_, v) => (typeof v === 'bigint' ? v.toString() : v))}\n\n`; for (const r of listeners) r.write(s); };

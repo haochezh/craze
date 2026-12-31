@@ -48,21 +48,30 @@ export async function api(path, body) {
 }
 const need = () => { if (!me) throw new Problem('Connect a wallet first.'); return new PublicKey(me.address); };
 const b64 = (u) => { let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
-/** Toly's program on each network, written here so the server cannot point anybody's money at a different one. */
-const PROGRAM = { devnet: '7uXTE2skVE2oV2mpjyQ5D5QDivzhAtdXjZYoXpjfGJu9', mainnet: c.PERCOLATOR_MAINNET.toBase58() };
-const pinned = (chain) => { const here = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? ''); if (!(chain.cluster === chain.net && chain.program === PROGRAM[chain.net]) && !(chain.cluster === 'local' && here)) throw new Problem(`This is not Percolator on ${chain.net}, so nothing was signed.`); };
-export const account = async (net) => { need(); const a = await api(`/api/${net}/account/${me.address}`); for (const k of ['capital', 'equity', 'free', 'maintenance']) a[k] = BigInt(a[k]); a.positions.forEach((p) => { for (const k of ['qty', 'size', 'unsettled']) p[k] = BigInt(p[k]); }); return a; };
+/** Toly's program and the money on each network, written here so the server cannot point anybody at a different one. */
+const PROGRAM = { devnet: '5rYy8EwXPZjxHpPHusQjEZdxzcWnKzL31UrW7jBHRKpC', mainnet: c.PERCOLATOR_MAINNET.toBase58() }, MINT = { devnet: 'AQFvkPbWB6aUXqJHfzjFpbzBiU4ntN5aJ7qjEo64tqgU', mainnet: c.USDC.toBase58() };
+const pinned = (chain) => { const here = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? ''); if (!(chain.cluster === chain.net && chain.program === PROGRAM[chain.net] && chain.mint === MINT[chain.net]) && !(chain.cluster === 'local' && here)) throw new Problem(`This is not Percolator on ${chain.net}, so nothing was signed.`); };
+export const account = async (net) => { need(); const a = await api(`/api/${net}/account/${me.address}`); for (const k of ['wallet', 'capital', 'equity', 'free', 'maintenance']) a[k] = BigInt(a[k]); a.positions.forEach((p) => { for (const k of ['qty', 'size', 'unsettled']) p[k] = BigInt(p[k]); }); return a; };
+/** The wallet signs first and the key of a new account after it, because a wallet may add to a transaction nobody else has signed. */
 async function own(chain, build) {
-  pinned(chain); const owner = need(), { blockhash, lastValidBlockHeight } = await api(`/api/${chain.net}/blockhash`);
-  const rent = { token: BigInt(chain.rent.token), portfolio: BigInt(chain.rent.portfolio) }, tx = new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(...await build(owner, new PublicKey(chain.program), new PublicKey(chain.dex), rent));
-  return api(`/api/${chain.net}/relay`, { tx: b64(await me.sign(new Uint8Array(tx.serialize({ requireAllSignatures: false })), chain.net)) });
+  pinned(chain); const owner = need(), program = new PublicKey(chain.program), dex = new PublicKey(chain.dex), mint = new PublicKey(chain.mint), { blockhash, lastValidBlockHeight } = await api(`/api/${chain.net}/blockhash`);
+  const { instructions, signers = [] } = await build(program, { dex, owner, mint, rent: BigInt(chain.rent.portfolio) }), tx = new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(...instructions);
+  let raw = await me.sign(new Uint8Array(tx.serialize({ requireAllSignatures: false })), chain.net); if (signers.length) { const t = Transaction.from(raw); t.partialSign(...signers); raw = t.serialize({ requireAllSignatures: false }); }
+  return api(`/api/${chain.net}/relay`, { tx: b64(raw) });
 }
-export const deposit = (chain, lamports, exists) => own(chain, (owner, program, dex, rent) => c.depositSol(program, { dex, owner, lamports, exists, rent }));
-export const withdraw = (chain, lamports, positions) => own(chain, (owner, program, dex, rent) => c.withdrawSol(program, { dex, owner, lamports, rent, legs: positions.map((p) => ({ market: new PublicKey(p.market) })) }));
+export const deposit = (chain, amount, { exists, n }) => own(chain, (program, x) => c.depositUsdc(program, { ...x, amount, exists, n }));
+export const withdraw = (chain, amount, { legs, n }) => own(chain, async (program, x) => ({ instructions: await c.withdrawUsdc(program, { ...x, amount, n, legs: legs.map((l) => ({ market: new PublicKey(l.market), marketId: BigInt(l.marketId) })) }) }));
+/** Free test dollars. Signs only if the transaction does nothing but put them in this wallet. */
+export async function claim(chain) {
+  pinned(chain); const owner = need(), { tx: t, amount } = await api(`/api/${chain.net}/claim`, { owner: me.address }), raw = Uint8Array.from(atob(t), (x) => x.charCodeAt(0)), tx = Transaction.from(raw), purse = c.tokenAccountOf(owner, new PublicKey(chain.mint)), [open, make, ...rest] = tx.instructions;
+  const right = tx.feePayer?.equals(owner) && !rest.length && open?.programId.equals(c.ATA_PROGRAM) && open.keys[1]?.pubkey.equals(purse) && make?.programId.equals(c.TOKEN_PROGRAM) && make.data[0] === 7 && make.keys[1]?.pubkey.equals(purse);
+  if (!right) throw new Problem('That was not a transaction for free test dollars, so it was not signed.');
+  return { ...await api(`/api/${chain.net}/relay`, { tx: b64(await me.sign(raw, chain.net)) }), amount: BigInt(amount) };
+}
 /** Asks for a price, checks that the transaction really is that one trade, then signs it. */
-export async function trade(chain, { slug, side, notional = 0n, close = false, qty = 0n, seen }) {
+export async function trade(chain, { slug, side, notional = 0n, close = false, qty = 0n, seen, n = 0 }) {
   pinned(chain); const owner = need(), q = await api(`/api/${chain.net}/quote`, { owner: me.address, slug, side, close, notional: String(notional) }), raw = Uint8Array.from(atob(q.tx), (x) => x.charCodeAt(0)), tx = Transaction.from(raw);
-  const program = new PublicKey(chain.program), got = c.readTrade(program, tx.instructions, { owner, portfolio: await c.portfolioOf(program, new PublicKey(chain.dex), owner) }), price = Number(got.price) / 1e6;
+  const program = new PublicKey(chain.program), got = c.readTrade(program, tx.instructions, { owner, portfolio: (await c.portfolioKey(program, new PublicKey(chain.dex), owner, n)).publicKey }), price = Number(got.price) / 1e6;
   const paid = c.notional(got.qty, got.price), wrong = !tx.feePayer?.equals(owner) || got.buys !== ((side === 'long') !== close) || got.market.toBase58() !== chain.markets[slug]?.key || (close ? got.qty !== qty : paid > notional + notional / 100n) || Math.abs(price / seen - 1) > 0.05;
   if (wrong) throw new Problem('The trade that came back is not the one you asked for, so it was not signed.');
   const r = await api(`/api/${chain.net}/fill`, { id: q.id, tx: b64(await me.sign(raw, chain.net)) });

@@ -16,7 +16,7 @@ export const dots = (n, t) => {
 };
 export const money = v => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
 export const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-export const sol = (v, d = 3) => `${(+v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d })} SOL`;
+export const usd = (v, d = 2) => `${v <= -.005 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: d })}`;
 export const signed = (v, d = 1) => { const a = Math.abs(v).toFixed(d); return +a === 0 ? a : (v < 0 ? '−' : '+') + a; };
 const SHORT = { trending: 'TRENDING', 'internet-animals': 'ANIMALS', 'elon-musk': 'ELON', 'knockoff-legends': 'KNOCKOFFS', 'meme-hall-of-fame': 'CLASSICS' };
 export const tick = m => SHORT[m.slug] || m.name.toUpperCase().replace(/\s+/g, '');
@@ -116,14 +116,14 @@ document.querySelectorAll('.side.long[data-side]').forEach(b => b.insertAdjacent
 export function ticket(form, { real, next } = {}) {
   form.noValidate = true; form.className = 'tick';
   form.innerHTML = `<div class="seg" role="radiogroup" aria-label="Side"><label><input type="radio" name="side" value="long" checked><span>Long ${UP}</span></label><label><input type="radio" name="side" value="short"><span>Short ${DOWN}</span></label></div>
-<label class="mono" for="amt">Size</label><div class="amt"><input id="amt" inputmode="decimal" autocomplete="off" value="0.05"><span class="mono unit"></span></div><div class="chips"><button type="button" data-a="0.01">0.01</button><button type="button" data-a="0.05">0.05</button><button type="button" data-a="0.1">0.1</button><button type="button" data-a="0.5">0.5</button></div>
+<label class="mono" for="amt">Size</label><div class="amt"><input id="amt" inputmode="decimal" autocomplete="off" value="50"><span class="mono unit"></span></div><div class="chips"><button type="button" data-a="10">$10</button><button type="button" data-a="50">$50</button><button type="button" data-a="100">$100</button><button type="button" data-a="500">$500</button></div>
 <div class="lev"><label class="mono" for="lev">Leverage</label><output class="dots" for="lev"></output></div><input id="lev" type="range" min="1" max="${MAX_LEV}" value="5"><div class="scale" aria-hidden="true">${[1, 4, 8, 11, 15].map(n => `<span>${n}×</span>`).join('')}</div>
 <dl><div><dt>Entry score</dt><dd></dd></div><div><dt>Position</dt><dd></dd></div><div><dt>Liquidation</dt><dd></dd></div><div><dt>Fee to open</dt><dd></dd></div><div><dt>${real ? 'Free to trade' : 'Network'}</dt><dd></dd></div></dl><button class="side go" type="submit"></button><p class="msg" role="status"></p>`;
   const read = () => ({ side: form.elements.side.value, coll: parseFloat(form.elements.amt.value.replace(',', '.')), lev: +form.elements.lev.value }), msg = $('.msg', form), go = $('.go', form); let busy = false;
   say = t => { msg.textContent = t; };
   const draw = m => {
-    const { side, coll, lev } = read(), ok = coll > 0, l = !ok ? null : real ? real.liq(m, side, coll, lev) : freshLiq(side, m.score, coll, lev), dd = form.querySelectorAll('dd'); $('.unit', form).textContent = real ? real.unit() : 'SOL';
-    [shown(m).toFixed(1), ok ? sol(coll * lev) : '–', l == null ? '–' : l > 100 ? 'None, over 100' : l <= 0 ? 'None' : l.toFixed(1), ok ? sol(coll * lev * FEE, 5) : '–', real ? (real.free() == null ? '–' : sol(real.free())) : 'Devnet'].forEach((t, i) => dd[i].textContent = t); dd[2].className = side === 'long' ? 'up' : 'down';
+    const { side, coll, lev } = read(), ok = coll > 0, l = !ok ? null : real ? real.liq(m, side, coll, lev) : freshLiq(side, m.score, coll, lev), dd = form.querySelectorAll('dd'); $('.unit', form).textContent = real ? real.unit() : 'USDC';
+    [shown(m).toFixed(1), ok ? usd(coll * lev) : '–', l == null ? '–' : l > 100 ? 'None, over 100' : l <= 0 ? 'None' : l.toFixed(1), ok ? usd(coll * lev * FEE, 3) : '–', real ? (real.free() == null ? '–' : usd(real.free())) : 'Devnet'].forEach((t, i) => dd[i].textContent = t); dd[2].className = side === 'long' ? 'up' : 'down';
     $('output', form).textContent = `${lev}×`; form.elements.lev.style.setProperty('--p', `${(lev - 1) / (MAX_LEV - 1) * 100}%`); form.elements.lev.style.setProperty('--c', side === 'long' ? 'var(--hot)' : 'var(--cool)');
     const ask = real?.needs(m, { side, coll, lev }) ?? null; // something to do before trading, such as connecting
     go.className = ask ? 'side go plain' : `side go ${side}`; go.textContent = busy ? real.busy() : ask ? ask.label : `${side === 'long' ? 'Long' : 'Short'} ${tick(m)} · ${lev}×`; go.disabled = busy || (ask ? !ask.run : !m.open || stale()); go.classList.toggle('busy', busy); if (!ask && !m.open) say('This meta is closed to new trades right now.');

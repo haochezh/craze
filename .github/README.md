@@ -25,7 +25,7 @@ A *meta* is a theme that pump.fun coins crowd into, such as AI, Animals or TikTo
 | **Live scores** | Read every 20 seconds from real pump.fun volume, with a cap on any single coin |
 | **Real engine** | On-chain trades settle in toly's own Percolator program, unmodified |
 | **Your keys** | Connect a Solana wallet, or make a guest account with a secret key only you hold |
-| **Devnet first** | Trade with free SOL on Solana's test network, on the same program code as mainnet |
+| **Devnet first** | Trade with free test dollars on Solana's test network, on the same program code as mainnet |
 | **Pump.fun metas** | Every meta with the coins behind its score, plus Trending, which follows all of pump.fun |
 | **Trends** | Google searches and news, matched to metas and to pump.fun coins with the same name |
 
@@ -47,7 +47,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:8101>. This starts two private Solana simulators on your computer, standing in for devnet and mainnet, loads the real Percolator program into both, opens the markets and gives every new wallet 25 free SOL. Nothing touches a public network except reading prices and news.
+Open <http://localhost:8101>. This starts two private Solana simulators on your computer, standing in for devnet and mainnet, loads the real Percolator program into both, opens the markets and gives every new wallet SOL for network fees. Test dollars come from a button in the account window. Nothing touches a public network except reading prices and news.
 
 ```bash
 npm test
@@ -84,7 +84,7 @@ sequenceDiagram
   participant You
   participant CRAZE
   participant Percolator
-  You->>CRAZE: Long AI, 1 SOL
+  You->>CRAZE: Long AI, $100
   CRAZE-->>You: One exact trade at one exact price
   Note over You: The browser checks it,<br>then you sign
   You->>CRAZE: Signed trade
@@ -93,9 +93,9 @@ sequenceDiagram
   Percolator-->>You: Position open
 ```
 
-You trade against the house, an account funded by whoever runs CRAZE. Collateral is SOL, held by the Percolator program. Withdrawing needs only your signature.
+You trade against the house, an account funded by whoever runs CRAZE. Collateral is USDC, held by the Percolator program. Withdrawing needs only your signature. On devnet it's a test dollar of our own, made the same way and worth nothing. Network fees are paid in SOL.
 
-**If the prices stop,** anyone can start closing a market: after about half an hour for new markets, and about six minutes for the ones on devnet now. When that finishes, traders can withdraw what they are owed without CRAZE. [This path is tested](../sdk/test/engine.test.js).
+**If the prices stop,** anyone can start closing a market after about six hours. When that finishes, traders can withdraw what they are owed without CRAZE. [This path is tested](../sdk/test/engine.test.js).
 
 ## Proofs
 
@@ -115,14 +115,17 @@ The proofs are about whole-number models of the JavaScript, not the JavaScript i
 [`craze-sdk`](../sdk) is the client library behind the app. It builds every instruction CRAZE needs and reads the engine's accounts.
 
 ```bash
-npm install https://github.com/haochezh/craze/releases/download/v0.3.1/craze-sdk-0.3.1.tgz
+npm install https://github.com/haochezh/craze/releases/download/v0.4.0/craze-sdk-0.4.0.tgz
 ```
 
 ```js
-import { portfolioOf, parsePortfolio, depositSol, PERCOLATOR_MAINNET } from 'craze-sdk';
+import { findPortfolio, depositUsdc, PERCOLATOR_MAINNET, SIZE } from 'craze-sdk';
 
-const account = await portfolioOf(PERCOLATOR_MAINNET, dex, wallet);
-const instructions = await depositSol(PERCOLATOR_MAINNET, { dex, owner: wallet, lamports: 1_000_000_000n, exists: false, rent });
+const read = async (address) => (await connection.getAccountInfo(address))?.data ?? null;
+const { exists, n } = await findPortfolio(PERCOLATOR_MAINNET, dex, wallet, read);
+const rent = BigInt(await connection.getMinimumBalanceForRentExemption(SIZE.portfolio));
+// $100. The wallet signs, and so do the `signers`, which are only there for a new account.
+const { instructions, signers } = await depositUsdc(PERCOLATOR_MAINNET, { dex, owner: wallet, amount: 100_000_000n, exists, n, rent });
 ```
 
 See the [SDK guide](../sdk/README.md) for the full example.
@@ -139,6 +142,7 @@ See the [SDK guide](../sdk/README.md) for the full example.
 | `POST` | `/api/:network/quote` | Prepares one trade, valid for 25 seconds |
 | `POST` | `/api/:network/fill` | Sends a trade you signed |
 | `POST` | `/api/:network/relay` | Sends a deposit or withdrawal you signed |
+| `POST` | `/api/:network/claim` | Test dollars for a wallet, on devnet only |
 
 `:network` is `devnet` or `mainnet`. No endpoint ever asks for a secret key.
 
@@ -149,9 +153,9 @@ See the [SDK guide](../sdk/README.md) for the full example.
 | `NETWORKS` | unset | `devnet`, `mainnet` or both, separated by a comma. `local` runs simulators, for development only. Unset shows scores without trading |
 | `PORT` | `8101` | Web server port |
 | `RPC_URL_DEVNET`, `RPC_URL_MAINNET` | Solana's public RPC | Your Solana RPC. Keep it private if it has a key in it |
-| `KEYS_DEVNET`, `KEYS_MAINNET` | read from `.keys/<network>` | The server's keys as one JSON secret, for hosts without a private folder |
+| `KEYS_DEVNET`, `KEYS_MAINNET` | read from `.keys/<network>` | The server's keys as one JSON secret, for hosts without a private folder. On devnet it can also hold `bank`, the key that makes test dollars |
 | `DATA_DIR` | `app/data` | Where score history is saved. Use a disk that survives restarts |
-| `MAX_TRADE_SOL_DEVNET`, `MAX_TRADE_SOL_MAINNET` | `1` | Largest single position |
+| `MAX_TRADE_USD_DEVNET`, `MAX_TRADE_USD_MAINNET` | `5000`, `100` | Largest single position, in dollars |
 | `TRUST_PROXY` | unset | Set to `1` only behind a proxy you control |
 | `CLIENT_IP_HEADER` | unset | Header your host puts the visitor's address in, if it always overwrites it. `x-real-ip` on Railway |
 | `ORIGINS` | unset | Other sites that may use this server, separated by commas |
@@ -173,9 +177,9 @@ API=https://your-server SITE=https://your-site npm run build:netlify -w app
 
 [`deploy/Dockerfile`](../deploy/Dockerfile) runs the server.
 
-Setup refuses to continue unless the program on that network is byte-for-byte the published Percolator build. Mainnet also needs `--real-sol`.
+Setup refuses to continue unless the program on that network is byte-for-byte the published Percolator build. Mainnet also needs `--real-money`.
 
-`npm run rehearse` has real mainnet simulate creating an exchange, opening a market and depositing SOL. It needs no key and sends nothing. It also prints what opening would cost: about 1 SOL for one small market.
+`npm run rehearse` has real mainnet simulate creating an exchange, opening a market and depositing USDC. It needs no key and sends nothing. It also prints how much SOL and USDC opening would take.
 
 <details>
 <summary><b>What's in this repository</b></summary>
@@ -190,7 +194,7 @@ Setup refuses to continue unless the program on that network is byte-for-byte th
 | `deploy/` | Container for the server | CRAZE |
 | `brand/` | Logo and screenshots | CRAZE |
 
-The deployed program is an earlier build than the source in this folder. CRAZE pins the deployed one by its hash.
+The deployed program is an earlier build than the source in this folder: toly's Round 17, at [`5wKJyhyfQg7gWXkk6s8pMCCLBAFwzXJgsDNozaDDsGcp`](https://explorer.solana.com/address/5wKJyhyfQg7gWXkk6s8pMCCLBAFwzXJgsDNozaDDsGcp) since 25 December 2026. CRAZE pins it by its hash, and devnet runs a copy of the same bytes. A published program never changes, so a newer build means moving the markets to it.
 
 </details>
 
@@ -199,6 +203,7 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 - **The engine has had no independent audit.** Its rules are checked by mathematical proofs, which is not the same thing.
 - **CRAZE posts the prices.** Whoever holds that key can move a market, within the engine's limit on each step.
 - **The house can run low.** Winnings come from the house account and a small buffer. In a violent move, winners could be paid less than they are owed.
+- **USDC can be frozen.** Circle can freeze any account that holds it, including the exchange's vault. Then nobody could withdraw.
 - **Volume can be faked.** The caps make it cost more. They don't make it impossible.
 - **Leveraged trading may be restricted where you live.** Get legal advice before running this for other people.
 
@@ -207,12 +212,12 @@ The deployed program is an earlier build than the source in this folder. CRAZE p
 - [x] Live scores and trends
 - [x] On-chain trading on a local chain with the real program
 - [x] Wallets and guest accounts
-- [x] Real SOL setup, rehearsed on mainnet
+- [x] Real USDC setup, rehearsed on mainnet
 - [x] Proofs of the house price and score rules
 - [x] Public run on Solana's test network
 - [ ] Protected key storage for the server and for guest accounts
 - [ ] Outside security review
-- [ ] Open to real SOL, with small limits
+- [ ] Open to real USDC, with small limits
 
 ## Credits
 

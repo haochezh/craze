@@ -1,11 +1,11 @@
 // The on-chain account: connect, guest keys, deposit, withdraw, trade. Loaded only by the app page.
-import { $, el, S, FEE, SPREAD, MAX_LEV, freshLiq, refresh, tick, sol } from '/core.js';
+import { $, el, S, FEE, SPREAD, MAX_LEV, freshLiq, refresh, tick, usd } from '/core.js';
 let W = null; const wallet = async () => (W ||= await import('/vendor/wallet.js'));
-const L = 1e9, num = v => Number(v) / L;
+const L = 1e6, num = v => Number(v) / L;
 export const R = { net: 'devnet', me: null, acct: null, entries: {} }, NAME = { devnet: 'Devnet', mainnet: 'Mainnet' };
 const box = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 export const chain = () => S.data?.chains?.[R.net] ?? null;
-export const unit = () => R.net === 'devnet' ? 'Devnet SOL' : 'SOL';
+export const unit = () => R.net === 'devnet' ? 'Test USDC' : 'USDC';
 const simulated = () => chain()?.cluster === 'local';
 const short = a => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const explorer = sig => sig && !simulated() ? `https://explorer.solana.com/tx/${encodeURIComponent(sig)}${R.net === 'devnet' ? '?cluster=devnet' : ''}` : null;
@@ -38,9 +38,9 @@ export const real = {
     const c = chain(), k = c?.markets[m.slug]; if (!c) return { label: `${NAME[R.net]} isn’t open yet` }; if (!c.healthy) return { label: 'Paused: prices are out of date' };
     if (k?.status !== 'active') return { label: `Not on ${R.net} yet` };
     if (!R.me) return { label: 'Connect or play as guest', run: openConnect }; if (!R.acct) return { label: 'Reading your account' };
-    if (!R.acct.exists || (num(R.acct.capital) < .001 && !R.acct.positions.length)) return { label: 'Deposit to start', run: openAccount };
+    if (!R.acct.exists || (num(R.acct.capital) < .01 && !R.acct.positions.length)) return { label: 'Deposit to start', run: openAccount };
     const held = R.acct.positions.find(p => p.slug === m.slug); if (held && held.side !== side) return { label: `Close your ${held.side} first` };
-    if (coll > 0) { const size = coll * lev, room = num(k.room[side]); if (coll > num(R.acct.free)) return { label: 'Deposit more', run: openAccount }; if (size < num(c.minTrade)) return { label: `Smallest position: ${sol(num(c.minTrade))}` }; if (size > room) return { label: room >= num(c.minTrade) ? `Largest ${side} now: ${sol(Math.floor(room * 1e3) / 1e3)}` : `No ${side}s left on this meta` }; }
+    if (coll > 0) { const size = coll * lev, room = num(k.room[side]); if (coll > num(R.acct.free)) return { label: 'Deposit more', run: openAccount }; if (size < num(c.minTrade)) return { label: `Smallest position: ${usd(num(c.minTrade))}` }; if (size > room) return { label: room >= num(c.minTrade) ? `Largest ${side} now: ${usd(Math.floor(room))}` : `No ${side}s left on this meta` }; }
     return null;
   },
   /** Your whole balance backs every position, so the liquidation score depends on all of it. */
@@ -49,15 +49,15 @@ export const real = {
     const cushion = num(a.equity) - add * (FEE + SPREAD) - num(a.maintenance) - add * mm, d = cushion / (q * (side === 'long' ? 1 - mm : 1 + mm)); return side === 'long' ? px - d : px + d;
   },
   async open(m, { side, coll, lev }) {
-    const mine = turn, c = chain(); const free = num(R.acct.free); if (coll > free) throw new Error(`You have ${sol(free)} free to trade.`);
-    const notional = BigInt(Math.round(coll * lev * L)), r = await (await wallet()).trade(c, { slug: m.slug, side, notional, seen: m.score }), qty = Number(r.qty), link = explorer(r.signature); if (mine !== turn) return ''; const old = R.entries[m.slug];
+    const mine = turn, c = chain(); const free = num(R.acct.free); if (coll > free) throw new Error(`You have ${usd(free)} free to trade.`);
+    const notional = BigInt(Math.round(coll * lev * L)), r = await (await wallet()).trade(c, { slug: m.slug, side, notional, seen: m.score, n: R.acct.n }), qty = Number(r.qty), link = explorer(r.signature); if (mine !== turn) return ''; const old = R.entries[m.slug];
     R.entries[m.slug] = old?.side === side ? { side, qty: old.qty + qty, entry: (old.entry * old.qty + r.price * qty) / (old.qty + qty) } : { side, qty, entry: r.price }; if (R.acct.positions.some(p => p.slug === m.slug) && !old) delete R.entries[m.slug]; saveEntries();
     toast(`${side === 'long' ? 'Long' : 'Short'} ${tick(m)} from ${r.price.toFixed(2)}.`, { href: link }); await sync(); return '';
   },
 };
-export const positions = () => (R.acct?.positions ?? []).map(p => { const e = R.entries[p.slug], q = Number(p.qty) / L, m = S.data.metas.find(x => x.slug === p.slug), k = e?.entry ?? null; return { ...p, name: m ? tick(m) : p.slug, entry: k, size: num(p.size), gain: k == null ? num(p.unsettled) : q * (p.price - k) * (p.side === 'long' ? 1 : -1) }; }); // quantity × score is lamports
+export const positions = () => (R.acct?.positions ?? []).map(p => { const e = R.entries[p.slug], q = Number(p.qty) / L, m = S.data.metas.find(x => x.slug === p.slug), k = e?.entry ?? null; return { ...p, name: m ? tick(m) : p.slug, entry: k, size: num(p.size), gain: k == null ? num(p.unsettled) : q * (p.price - k) * (p.side === 'long' ? 1 : -1) }; }); // quantity × score is money
 export async function closeReal(p) {
-  try { const r = await (await wallet()).trade(chain(), { slug: p.slug, side: p.side, close: true, qty: p.qty, seen: p.price }); toast(`Closed ${p.name} at ${r.price.toFixed(2)}.`, { href: explorer(r.signature) }); } catch (e) { toast(e.message, { bad: true }); } await sync();
+  try { const r = await (await wallet()).trade(chain(), { slug: p.slug, side: p.side, close: true, qty: p.qty, seen: p.price, n: R.acct.n }); toast(`Closed ${p.name} at ${r.price.toFixed(2)}.`, { href: explorer(r.signature) }); } catch (e) { toast(e.message, { bad: true }); } await sync();
 }
 
 // ------------------------------------------------------------------ dialogs
@@ -79,22 +79,26 @@ export async function openConnect() {
 }
 export async function openGuest() {
   const w = await wallet(), k = w.newGuestKey(), ok = el('input', { type: 'checkbox', id: 'saved' }), go = btn('Start trading', 'side long wide', () => { w.login(k.secret); d.close(); if (chain()) openAccount(); }); go.disabled = true; ok.onchange = () => { go.disabled = !ok.checked; };
-  const d = dialog('Save your guest key', el('p', { textContent: 'This key is your account. Anyone who has it can take your SOL, and we can’t recover it if you lose it. It’s shown once here.' }), el('code', { className: 'key', textContent: k.secret }), el('div', { className: 'row' }, copier(k.secret, 'Copy key')), el('label', { className: 'check', htmlFor: 'saved' }, ok, 'I’ve saved it somewhere safe'), go, el('p', { className: 'dim', textContent: 'You stay logged in until you close this tab. The key also works in Phantom and other Solana wallets.' }));
+  const d = dialog('Save your guest key', el('p', { textContent: 'This key is your account. Anyone who has it can take your money, and we can’t recover it if you lose it. It’s shown once here.' }), el('code', { className: 'key', textContent: k.secret }), el('div', { className: 'row' }, copier(k.secret, 'Copy key')), el('label', { className: 'check', htmlFor: 'saved' }, ok, 'I’ve saved it somewhere safe'), go, el('p', { className: 'dim', textContent: 'You stay logged in until you close this tab. The key also works in Phantom and other Solana wallets.' }));
 }
 export function openAccount() {
   if (!R.me) return openConnect(); if (!chain()) return toast(`${NAME[R.net]} isn’t open yet.`, { bad: true }); const msg = note(), guest = R.me.kind === 'guest', c = chain();
-  const bal = el('dl'), amt = el('input', { inputMode: 'decimal', placeholder: '0.0', autocomplete: 'off', ariaLabel: 'Amount in SOL' }), row = (a, b) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }));
-  // The first deposit also pays for the account on Solana, and every transaction needs a little for fees.
-  const room = () => { const a = R.acct; return a ? Math.max(0, a.wallet / L - (a.exists ? .003 : .003 + (Number(c.rent.portfolio) + Number(c.rent.token)) / L)) : 0; };
-  const draw = () => { const a = R.acct; bal.replaceChildren(row(guest ? 'In your guest wallet' : 'In your wallet', a ? sol(a.wallet / L) : '–'), row('In CRAZE', a ? sol(num(a.equity)) : '–'), row('Free to withdraw', a ? sol(num(a.free)) : '–')); fund.hidden = !a || room() > .01; };
-  const run = async (what) => { const v = parseFloat(amt.value.replace(',', '.')); if (!(v > 0)) { msg.textContent = 'Enter an amount.'; return; } if (!R.acct) return; const n = BigInt(Math.round(v * L));
-    if (what === 'deposit' ? v > room() : n > R.acct.free) { msg.textContent = what === 'deposit' ? `You can deposit up to ${sol(room(), 4)}. A little stays in your wallet for fees.` : `You can withdraw up to ${sol(num(R.acct.free), 4)}.`; return; }
-    both.forEach(b => b.disabled = true); msg.textContent = guest ? 'Sending it to Solana.' : 'Confirm in your wallet.';
-    try { const w = await wallet(), r = what === 'deposit' ? await w.deposit(c, n, R.acct.exists) : await w.withdraw(c, n, R.acct.positions); amt.value = ''; msg.textContent = ''; toast(`${what === 'deposit' ? 'Deposited' : 'Withdrew'} ${sol(v, 4)}.`, { href: explorer(r.signature) }); } catch (e) { msg.textContent = e.message; } both.forEach(b => b.disabled = false); await sync(); draw(); };
+  const bal = el('dl'), amt = el('input', { inputMode: 'decimal', placeholder: '0.0', autocomplete: 'off', ariaLabel: 'Amount in USDC' }), row = (a, b) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }));
+  // Solana's own fees are paid in SOL, and the first deposit also pays for the account there.
+  const need = () => (.0005 + (R.acct?.exists ? 0 : Number(c.rent.portfolio) / 1e9) + (R.acct?.opened ? 0 : Number(c.rent.token) / 1e9)), poor = () => R.acct && R.acct.sol / 1e9 < need();
+  const draw = () => { const a = R.acct; bal.replaceChildren(row(guest ? 'In your guest wallet' : 'In your wallet', a ? usd(num(a.wallet)) : '–'), row('In CRAZE', a ? usd(num(a.equity)) : '–'), row('Free to withdraw', a ? usd(num(a.free)) : '–'), row('SOL for network fees', a ? (+(a.sol / 1e9).toFixed(4)).toString() : '–'));
+    fees.hidden = !poor(); get.hidden = !c.test || !a || num(a.wallet) + num(a.equity) >= 1000; send.hidden = c.test || !a || num(a.wallet) > 0; };
+  const act = async (f) => { all.forEach(b => b.disabled = true); msg.textContent = guest ? 'Sending it to Solana.' : 'Confirm in your wallet.'; try { await f(await wallet()); msg.textContent = ''; } catch (e) { msg.textContent = e.message; } all.forEach(b => b.disabled = false); await sync(); draw(); };
+  const lacking = () => { if (!R.acct) return true; if (poor()) { msg.textContent = `You need about ${need().toFixed(3)} SOL in your wallet for Solana’s network fees.`; return true; } return false; };
+  const run = what => { const v = parseFloat(amt.value.replace(/[,$]/g, '')); if (!(v > 0)) { msg.textContent = 'Enter an amount.'; return; } if (lacking()) return; const n = BigInt(Math.round(v * L)), most = what === 'deposit' ? R.acct.wallet : R.acct.free;
+    if (n > most) { msg.textContent = `You can ${what} up to ${usd(Math.floor(num(most) * 100) / 100)}.`; return; }
+    return act(async w => { const r = what === 'deposit' ? await w.deposit(c, n, R.acct) : await w.withdraw(c, n, R.acct); amt.value = ''; toast(`${what === 'deposit' ? 'Deposited' : 'Withdrew'} ${usd(v)}.`, { href: explorer(r.signature) }); }); };
   const both = [btn('Deposit', 'side long', () => run('deposit')), btn('Withdraw', 'side plain', () => run('withdraw'))];
-  const fund = el('p', { className: 'dim', hidden: true }, simulated() ? 'Your free SOL is used up. A new guest account gets more.' : `Send ${unit()} to the address above to get started.`, ...(R.net === 'devnet' ? [' ', el('a', { href: 'https://faucet.solana.com', target: '_blank', rel: 'noopener noreferrer', textContent: 'Get free devnet SOL' })] : []));
-  const free = [el('p', { className: 'dim', textContent: R.net === 'devnet' ? 'This is devnet SOL. It’s free and worth nothing, so don’t send real SOL here to trade on devnet.' : 'This is mainnet, so this is real SOL. The engine is unaudited: only deposit what you can lose.' })];
-  const d = dialog(`Your ${NAME[R.net]} account`, ...free, el('div', { className: 'row addr' }, el('code', { textContent: R.me.address }), copier(R.me.address)), bal, fund, el('div', { className: 'amt' }, amt, btn('Max', 'mx', () => { amt.value = String(Math.floor(room() * 1e4) / 1e4); }), el('span', { className: 'mono', textContent: unit() })), el('div', { className: 'pair' }, ...both), msg,
+  const get = btn('Get $1,000 of test USDC', 'side plain wide', () => { if (!lacking()) return act(async w => { const r = await w.claim(c); toast(`${usd(num(r.amount))} of test USDC is in your wallet. Deposit it to trade.`, { href: explorer(r.signature) }); amt.value = '1000'; }); }), all = [...both, get]; get.hidden = true;
+  const fees = el('p', { className: 'dim', hidden: true }, 'Solana’s network fees are paid in SOL, so your wallet needs a little.', ...(R.net === 'devnet' ? [' ', el('a', { href: 'https://faucet.solana.com', target: '_blank', rel: 'noopener noreferrer', textContent: 'Get free devnet SOL' })] : []));
+  const send = el('p', { className: 'dim', hidden: true, textContent: 'Send USDC on Solana to the address above to get started.' });
+  const free = [el('p', { className: 'dim', textContent: R.net === 'devnet' ? 'These are test dollars. They’re free and worth nothing, so don’t send real USDC or SOL here.' : 'This is mainnet, so this is real USDC. The engine is unaudited: only deposit what you can lose.' })];
+  const d = dialog(`Your ${NAME[R.net]} account`, ...free, el('div', { className: 'row addr' }, el('code', { textContent: R.me.address }), copier(R.me.address)), bal, fees, get, send, el('div', { className: 'amt' }, amt, btn('Max', 'mx', () => { amt.value = String(Math.floor(num(R.acct?.wallet ?? 0) * 100) / 100); }), el('span', { className: 'mono', textContent: unit() })), el('div', { className: 'pair' }, ...both), msg,
     el('div', { className: 'row foot2' }, ...(guest ? [btn('Show my key', 'link', async e => { const w = await wallet(); e.target.replaceWith(el('code', { className: 'key', textContent: w.guestKey() })); })] : []), btn(guest ? 'Log out' : 'Disconnect', 'link', async () => { if (guest && !confirm('Log out? You need your saved key to get back in.')) return; (await wallet()).leave(); d.close(); })));
   draw(); sync().then(draw); const first = setInterval(() => { if (R.acct) { draw(); clearInterval(first); } }, 150), t = setInterval(() => sync().then(draw), 5e3); d.addEventListener('close', () => { clearInterval(t); clearInterval(first); });
 }
